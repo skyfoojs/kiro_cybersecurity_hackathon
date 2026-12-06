@@ -55,7 +55,7 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
 4. **Deep Scan ON (default):** the sandbox screen (inside the app) shows the URL being browsed live, with the agent's "thoughts" and the redirect map stacked below.
    **Deep Scan OFF:** no sandbox screen; only the quick checks run (R1 rules + S sources). The verdict card shows a "⚡ Quick check: deep scan off" badge.
 5. Results stream in as each check finishes.
-6. Final **verdict card**: ✅ Safe / ⚠️ Suspicious / 🚨 Phishing, plus reasons. "Open for real" only appears when the verdict is green.
+6. Final **verdict card**: ✅ Safe / ⚠️ Suspicious / 🚨 Phishing, plus reasons. "Open link" is always offered after the verdict, as a user tap; when the verdict is not green it is red and labelled "(unsafe)".
 
 ---
 

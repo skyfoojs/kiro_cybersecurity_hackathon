@@ -4,12 +4,12 @@ import { useRef, useState, type ReactNode } from 'react';
 import { HttpUrl, type Language, type Settings, type Verdict } from '@safe-qr/shared';
 import { useScanStream, type ScanErrorCode } from '@/hooks/useScanStream';
 import { strings } from '@/lib/i18n';
-import { EventFeed } from './EventFeed';
 import { BackIcon, ChevronIcon, ExternalIcon, ScanIcon } from './icons';
 import { RedirectMap } from './RedirectMap';
 import { SandboxScreen, type FrameSink } from './SandboxScreen';
 import { PrimaryButton, Screen, SecondaryButton } from './Screen';
-import { RiskMeter, VerdictCard } from './VerdictCard';
+import { ScanActivity } from './ScanActivity';
+import { RiskScore, VerdictCard } from './VerdictCard';
 
 function hostOf(url: string): string {
   try {
@@ -39,19 +39,26 @@ function DetailsToggle({ open, onToggle, lang }: { open: boolean; onToggle: () =
   );
 }
 
-/** "Open link" is the ONLY link to the scanned site, and only on a safe verdict. */
+/**
+ * "Open link" is the ONLY link to the scanned site. It is always offered (as a deliberate tap by the user),
+ * but on any verdict other than safe it is red and labelled "(unsafe)".
+ */
 function OpenLink({ verdict, lang }: { verdict: Verdict; lang: Language }) {
-  if (verdict.risk !== 'safe' || !HttpUrl.safeParse(verdict.finalUrl).success) return null;
+  if (!HttpUrl.safeParse(verdict.finalUrl).success) return null;
+  const t = strings(lang);
+  const safe = verdict.risk === 'safe';
   return (
     <a
       href={verdict.finalUrl}
       target="_blank"
       rel="noopener noreferrer"
       referrerPolicy="no-referrer"
-      className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-ink hover:bg-accent-dark"
+      className={`flex min-h-[54px] w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition ${
+        safe ? 'bg-accent text-ink hover:bg-accent-dark' : 'bg-bad text-white hover:bg-[#6f2420]'
+      }`}
     >
       <ExternalIcon />
-      {strings(lang).openLink}
+      {safe ? t.openLink : t.openLinkUnsafe}
     </a>
   );
 }
@@ -70,28 +77,34 @@ function ResultActions({
   onReset: () => void;
 }) {
   const t = strings(lang);
-  const safe = verdict.risk === 'safe' && HttpUrl.safeParse(verdict.finalUrl).success;
+  const safe = verdict.risk === 'safe';
   return (
     <>
       <DetailsToggle open={open} onToggle={onToggle} lang={lang} />
-      <OpenLink verdict={verdict} lang={lang} />
       {safe ? (
-        <SecondaryButton onClick={onReset}>
-          <ScanIcon />
-          {t.checkAnother}
-        </SecondaryButton>
+        <>
+          <OpenLink verdict={verdict} lang={lang} />
+          <SecondaryButton onClick={onReset}>
+            <ScanIcon />
+            {t.checkAnother}
+          </SecondaryButton>
+        </>
       ) : (
-        <PrimaryButton onClick={onReset}>
-          <ScanIcon />
-          {t.checkAnother}
-        </PrimaryButton>
+        <>
+          {/* The safe action comes first; the red "(unsafe)" link is still there if the user insists. */}
+          <PrimaryButton onClick={onReset}>
+            <ScanIcon />
+            {t.checkAnother}
+          </PrimaryButton>
+          <OpenLink verdict={verdict} lang={lang} />
+        </>
       )}
     </>
   );
 }
 
 function Panel({ children }: { children: ReactNode }) {
-  return <div className="mt-5 space-y-4 border-t border-line pt-5">{children}</div>;
+  return <div className="mt-5 space-y-3">{children}</div>;
 }
 
 /**
@@ -156,23 +169,30 @@ export function LiveScanView({
 
   // The sandbox canvas stays mounted (just hidden) so frames keep drawing while details are closed.
   const technical = (
-    <div className={open || !verdict ? '' : 'hidden'}>
+    <div className={open ? '' : 'hidden'}>
       <Panel>
+        {verdict && <RiskScore verdict={verdict} lang={lang} />}
         {deepActive && (
           <SandboxScreen
-            domain={hostOf(verdict?.finalUrl ?? url)}
             lang={lang}
+            ended={Boolean(verdict)}
             interactive={settings.interactive && verdict?.risk === 'safe'}
             frameSink={frameSink}
             lastFrame={lastFrame}
-            finished={stream.status === 'closed'}
             onInput={stream.send}
           />
         )}
-        {verdict && <RiskMeter verdict={verdict} lang={lang} />}
-        <RedirectMap hops={stream.hops.length > 0 ? stream.hops : (verdict?.hops ?? [])} lang={lang} />
+        <RedirectMap hops={stream.hops.length > 0 ? stream.hops : (verdict?.hops ?? [])} lang={lang} finalUrl={verdict?.finalUrl} />
         {!cached && (
-          <EventFeed rules={stream.rules} sources={stream.sources} thoughts={stream.thoughts} notices={stream.notices} lang={lang} />
+          <ScanActivity
+            rules={stream.rules}
+            sources={stream.sources}
+            thoughts={stream.thoughts}
+            notices={stream.notices}
+            deepScan={deepActive}
+            finished={Boolean(verdict)}
+            lang={lang}
+          />
         )}
       </Panel>
     </div>
@@ -202,7 +222,7 @@ export function LiveScanView({
           <p className="mt-2 break-all text-sm font-semibold text-muted">{hostOf(url)}</p>
           {errorText && <p className="mt-4 rounded-xl bg-warn-bg p-3 text-sm text-warn">{errorText}</p>}
         </div>
-        {open && technical}
+        {technical}
       </Screen>
     );
   }

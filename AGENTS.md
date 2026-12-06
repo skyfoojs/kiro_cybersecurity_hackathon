@@ -40,7 +40,7 @@ You are working on **QRSper**, a 7-hour hackathon project: a web app that scans 
 1. **The LLM never decides safety.** It only returns the `LlmExtract` fact schema. It never outputs a risk level, and its signals can only ADD points in scoring. The validator (a second, non-Claude model) can only REDUCE the points of Claude's own facts, never rule or feed points.
 2. **Fail closed.** Timeout, error or invalid output → "unknown"/"suspicious", never "clean"/"safe".
 3. **Unknown ≠ safe.** Missing data never lowers a score. Deep Scan off → verdict mode is `"quick"` and labelled as such.
-4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open for real" button on a **safe** verdict.
+4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open link" button on the result screen. That button is always offered, but on any verdict other than safe it is red and labelled "(unsafe)", and it only works when the user taps it.
 5. **QR output is a plain string.** Only `http(s)` goes to the API; `WIFI:`, `sms:`, `tel:`, `intent:` etc. show a warning.
 6. **SSRF:** block private/loopback/link-local/metadata IPs at DNS-resolve time, before the scan **and** on every request inside the sandbox. `DEMO_ALLOW_HOSTS` is a dev-only bypass.
 7. **Secrets only in the API process.** Never in `apps/web`, never in `NEXT_PUBLIC_*`, never in sandboxes, never in localStorage.

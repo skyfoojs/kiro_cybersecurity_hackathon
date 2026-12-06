@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect } from 'react';
 import type { Language } from '@safe-qr/shared';
 import { useSettings } from '@/hooks/useSettings';
 import { strings } from '@/lib/i18n';
@@ -9,6 +10,13 @@ import { Toggle } from './Toggle';
 export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { settings, update } = useSettings();
   const t = strings(settings.language);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
 
   return (
     <div className={`absolute inset-0 z-30 ${open ? '' : 'pointer-events-none'}`} inert={!open}>
@@ -25,9 +33,6 @@ export function SettingsSheet({ open, onClose }: { open: boolean; onClose: () =>
         <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-line" />
         <div className="mb-1 flex items-center justify-between">
           <h2 className="font-heading text-xl">{t.settings}</h2>
-          <button type="button" onClick={onClose} className="rounded-full px-3 py-1 text-sm text-muted hover:bg-black/5">
-            {t.close}
-          </button>
         </div>
 
         <div className="divide-y divide-line">
