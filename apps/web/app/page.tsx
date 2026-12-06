@@ -2,7 +2,9 @@
 
 import { useState } from 'react';
 import type { Verdict } from '@safe-qr/shared';
+import { ScanIcon } from '@/components/icons';
 import { Scanner } from '@/components/Scanner';
+import { SecondaryButton, Screen } from '@/components/Screen';
 import { CachedScanView, LiveScanView } from '@/components/ScanView';
 import { useSettings } from '@/hooks/useSettings';
 import { ScanError, startScan } from '@/lib/api';
@@ -50,67 +52,57 @@ export default function HomePage() {
   const reset = () => setPhase({ name: 'scan' });
 
   const againButton = (
-    <button
-      type="button"
-      onClick={reset}
-      className="w-full rounded-2xl border border-white/10 bg-slate-900 py-3 font-medium hover:bg-slate-800"
-    >
+    <SecondaryButton onClick={reset}>
+      <ScanIcon />
       {t.scanAnother}
-    </button>
+    </SecondaryButton>
   );
 
   switch (phase.name) {
     case 'scan':
-      return (
-        <div className="space-y-4">
-          <p className="text-sm text-slate-400">{t.tagline}</p>
-          <Scanner lang={settings.language} onResult={(raw) => void onResult(raw)} />
-        </div>
-      );
+      return <Scanner lang={settings.language} onResult={(raw) => void onResult(raw)} />;
     case 'starting':
       return (
-        <div className="space-y-4">
-          <section className="animate-pulse rounded-3xl border border-white/10 bg-slate-900 p-5">
-            <p className="font-medium">{t.inspecting}</p>
-            <p className="mt-1 break-all text-sm text-slate-400">{phase.url}</p>
-          </section>
-        </div>
+        <Screen center>
+          <div className="text-center">
+            <h1 className="font-heading text-[34px] leading-tight">{t.checkingTitle}</h1>
+            <p className="mt-4 text-sm text-muted">{t.notOpened}</p>
+            <p className="mt-2 break-all text-sm font-semibold text-muted">{phase.url}</p>
+          </div>
+        </Screen>
       );
     case 'warn':
       return (
-        <div className="space-y-4">
-          <section className="rounded-3xl border border-amber-500/40 bg-amber-500/10 p-5">
-            <h2 className="text-lg font-bold">⚠️ {t.warnTitle}</h2>
-            <p className="mt-2 text-sm">{t.nonUrl[phase.reason]}</p>
-            <p className="mt-3 text-sm text-slate-400">{t.warnBody}</p>
-            {/* Plain text only. Never turned into a link. */}
-            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-slate-950 p-3 text-xs text-slate-300">
-              {phase.raw.slice(0, 1000)}
-            </pre>
+        <Screen actions={againButton}>
+          <section className="rounded-2xl bg-warn-bg px-4 py-4 text-warn">
+            <h1 className="font-heading text-[28px] leading-tight">{t.warnTitle}</h1>
+            <p className="mt-2 text-sm font-semibold">{t.nonUrl[phase.reason]}</p>
           </section>
-          {againButton}
-        </div>
+          <p className="mt-4 text-sm text-muted">{t.warnBody}</p>
+          {/* Plain text only. Never turned into a link. */}
+          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-card p-3 text-xs text-ink">
+            {phase.raw.slice(0, 1000)}
+          </pre>
+        </Screen>
       );
     case 'live':
       return (
-        <div className="space-y-4">
-          <LiveScanView key={phase.sessionId} sessionId={phase.sessionId} url={phase.url} deepScan={phase.deepScan} settings={settings} />
-          {againButton}
-        </div>
+        <LiveScanView
+          key={phase.sessionId}
+          sessionId={phase.sessionId}
+          url={phase.url}
+          deepScan={phase.deepScan}
+          settings={settings}
+          onReset={reset}
+        />
       );
     case 'cached':
-      return (
-        <div className="space-y-4">
-          <CachedScanView verdict={phase.verdict} settings={settings} />
-          {againButton}
-        </div>
-      );
+      return <CachedScanView verdict={phase.verdict} settings={settings} onReset={reset} />;
     case 'error':
       return (
-        <div className="space-y-4">
-          <p className="rounded-2xl bg-amber-500/10 p-4 text-sm text-amber-300">{phase.message}</p>
-          {againButton}
-        </div>
+        <Screen actions={againButton} center>
+          <p className="rounded-xl bg-warn-bg p-4 text-sm text-warn">{phase.message}</p>
+        </Screen>
       );
   }
 }

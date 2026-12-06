@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
-import type { Settings, Verdict } from '@safe-qr/shared';
+import { useRef, useState, type ReactNode } from 'react';
+import { HttpUrl, type Language, type Settings, type Verdict } from '@safe-qr/shared';
 import { useScanStream } from '@/hooks/useScanStream';
-import { addHistory } from '@/lib/history';
 import { strings } from '@/lib/i18n';
 import { EventFeed } from './EventFeed';
+import { BackIcon, ChevronIcon, ExternalIcon, ScanIcon } from './icons';
 import { RedirectMap } from './RedirectMap';
 import { SandboxScreen, type FrameSink } from './SandboxScreen';
-import { VerdictCard, VerdictSkeleton } from './VerdictCard';
+import { PrimaryButton, Screen, SecondaryButton } from './Screen';
+import { RiskMeter, VerdictCard } from './VerdictCard';
 
 function hostOf(url: string): string {
   try {
@@ -18,27 +19,101 @@ function hostOf(url: string): string {
   }
 }
 
-/** Live scan: Verdict (or skeleton) → SandboxScreen (deep only) → RedirectMap → EventFeed. */
+function Spinner() {
+  return <span aria-hidden className="h-5 w-5 animate-spin rounded-full border-2 border-accent/30 border-t-accent" />;
+}
+
+/** "Show technical details" toggle. Kept in the action area, as in the design. */
+function DetailsToggle({ open, onToggle, lang }: { open: boolean; onToggle: () => void; lang: Language }) {
+  const t = strings(lang);
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-expanded={open}
+      className="flex h-[50px] w-full items-center justify-between rounded-xl border border-line bg-card px-4 text-[15px] font-medium hover:bg-white"
+    >
+      {open ? t.hideDetails : t.showDetails}
+      <ChevronIcon up={open} />
+    </button>
+  );
+}
+
+/** "Open link" is the ONLY link to the scanned site, and only on a safe verdict. */
+function OpenLink({ verdict, lang }: { verdict: Verdict; lang: Language }) {
+  if (verdict.risk !== 'safe' || !HttpUrl.safeParse(verdict.finalUrl).success) return null;
+  return (
+    <a
+      href={verdict.finalUrl}
+      target="_blank"
+      rel="noopener noreferrer"
+      referrerPolicy="no-referrer"
+      className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-ink hover:bg-accent-dark"
+    >
+      <ExternalIcon />
+      {strings(lang).openLink}
+    </a>
+  );
+}
+
+function ResultActions({
+  verdict,
+  lang,
+  open,
+  onToggle,
+  onReset,
+}: {
+  verdict: Verdict;
+  lang: Language;
+  open: boolean;
+  onToggle: () => void;
+  onReset: () => void;
+}) {
+  const t = strings(lang);
+  const safe = verdict.risk === 'safe' && HttpUrl.safeParse(verdict.finalUrl).success;
+  return (
+    <>
+      <DetailsToggle open={open} onToggle={onToggle} lang={lang} />
+      <OpenLink verdict={verdict} lang={lang} />
+      {safe ? (
+        <SecondaryButton onClick={onReset}>
+          <ScanIcon />
+          {t.checkAnother}
+        </SecondaryButton>
+      ) : (
+        <PrimaryButton onClick={onReset}>
+          <ScanIcon />
+          {t.checkAnother}
+        </PrimaryButton>
+      )}
+    </>
+  );
+}
+
+function Panel({ children }: { children: ReactNode }) {
+  return <div className="mt-5 space-y-4 border-t border-line pt-5">{children}</div>;
+}
+
+/** Live scan: "Checking…" until the verdict arrives, then the verdict. Details hold everything technical. */
 export function LiveScanView({
   sessionId,
   url,
   deepScan,
   settings,
+  onReset,
 }: {
   sessionId: string;
   url: string;
   deepScan: boolean;
   settings: Settings;
+  onReset: () => void;
 }) {
   const lang = settings.language;
   const t = strings(lang);
+  const [open, setOpen] = useState(false);
   const frameSink = useRef<FrameSink | null>(null);
   const stream = useScanStream(sessionId, (data) => frameSink.current?.(data));
   const { verdict } = stream;
-
-  useEffect(() => {
-    if (verdict) addHistory(verdict.finalUrl, verdict.risk);
-  }, [verdict]);
 
   const errorText = stream.error
     ? stream.error === 'connection'
@@ -46,33 +121,75 @@ export function LiveScanView({
       : t.errors.generic
     : null;
 
-  return (
-    <div className="space-y-4">
-      {verdict ? <VerdictCard verdict={verdict} lang={lang} /> : <VerdictSkeleton lang={lang} />}
-      {errorText && !verdict && <p className="rounded-2xl bg-amber-500/10 p-3 text-sm text-amber-300">{errorText}</p>}
-      {deepScan && (
-        <SandboxScreen
-          domain={hostOf(verdict?.finalUrl ?? url)}
-          lang={lang}
-          interactive={settings.interactive && verdict?.risk === 'safe'}
-          frameSink={frameSink}
-          onInput={stream.send}
-        />
-      )}
-      <RedirectMap hops={stream.hops} lang={lang} />
-      <EventFeed rules={stream.rules} sources={stream.sources} thoughts={stream.thoughts} notices={stream.notices} lang={lang} />
+  // The sandbox canvas stays mounted (just hidden) so frames keep drawing while details are closed.
+  const technical = (
+    <div className={open || !verdict ? '' : 'hidden'}>
+      <Panel>
+        {deepScan && (
+          <SandboxScreen
+            domain={hostOf(verdict?.finalUrl ?? url)}
+            lang={lang}
+            interactive={settings.interactive && verdict?.risk === 'safe'}
+            frameSink={frameSink}
+            onInput={stream.send}
+          />
+        )}
+        {verdict && <RiskMeter verdict={verdict} lang={lang} />}
+        <RedirectMap hops={stream.hops} lang={lang} />
+        <EventFeed rules={stream.rules} sources={stream.sources} thoughts={stream.thoughts} notices={stream.notices} lang={lang} />
+      </Panel>
     </div>
+  );
+
+  if (!verdict) {
+    return (
+      <Screen
+        actions={
+          <>
+            <DetailsToggle open={open} onToggle={() => setOpen((v) => !v)} lang={lang} />
+            <SecondaryButton onClick={onReset}>
+              <BackIcon />
+              {t.cancelScan}
+            </SecondaryButton>
+          </>
+        }
+        center={!open}
+      >
+        <div className="text-center">
+          <h1 className="font-heading text-[34px] leading-tight">{t.checkingTitle}</h1>
+          <div className="mx-auto mt-4 flex items-center justify-center gap-3 rounded-xl bg-accent-soft px-4 py-3 text-sm text-muted">
+            <Spinner />
+            {t.inspecting}
+          </div>
+          <p className="mt-4 text-sm text-muted">{t.notOpened}</p>
+          <p className="mt-2 break-all text-sm font-semibold text-muted">{hostOf(url)}</p>
+          {errorText && <p className="mt-4 rounded-xl bg-warn-bg p-3 text-sm text-warn">{errorText}</p>}
+        </div>
+        {open && technical}
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen actions={<ResultActions verdict={verdict} lang={lang} open={open} onToggle={() => setOpen((v) => !v)} onReset={onReset} />}>
+      <VerdictCard verdict={verdict} lang={lang} />
+      {technical}
+    </Screen>
   );
 }
 
-export function CachedScanView({ verdict, settings }: { verdict: Verdict; settings: Settings }) {
-  useEffect(() => {
-    addHistory(verdict.finalUrl, verdict.risk);
-  }, [verdict]);
+export function CachedScanView({ verdict, settings, onReset }: { verdict: Verdict; settings: Settings; onReset: () => void }) {
+  const lang = settings.language;
+  const [open, setOpen] = useState(false);
   return (
-    <div className="space-y-4">
-      <VerdictCard verdict={verdict} lang={settings.language} cached />
-      <RedirectMap hops={verdict.hops} lang={settings.language} />
-    </div>
+    <Screen actions={<ResultActions verdict={verdict} lang={lang} open={open} onToggle={() => setOpen((v) => !v)} onReset={onReset} />}>
+      <VerdictCard verdict={verdict} lang={lang} cached />
+      {open && (
+        <Panel>
+          <RiskMeter verdict={verdict} lang={lang} />
+          <RedirectMap hops={verdict.hops} lang={lang} />
+        </Panel>
+      )}
+    </Screen>
   );
 }

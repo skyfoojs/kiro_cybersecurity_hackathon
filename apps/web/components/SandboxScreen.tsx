@@ -78,12 +78,12 @@ export function SandboxScreen({
   };
 
   return (
-    <section className="overflow-hidden rounded-3xl border border-white/10 bg-slate-900">
-      <div className="flex items-center gap-2 border-b border-white/10 px-4 py-2 text-sm">
+    <section className="overflow-hidden rounded-2xl border border-line bg-card">
+      <div className="flex items-center gap-2 border-b border-line px-4 py-2 text-sm">
         <span aria-hidden>🔒</span>
-        <span className="font-medium text-emerald-300">{t.sandboxed}</span>
-        <span className="text-slate-500">·</span>
-        <span className="truncate text-slate-300">{domain}</span>
+        <span className="font-medium text-safe">{t.sandboxed}</span>
+        <span className="text-muted">·</span>
+        <span className="truncate text-ink">{domain}</span>
       </div>
       <div className="relative">
         <canvas
@@ -96,7 +96,7 @@ export function SandboxScreen({
           style={{ aspectRatio: `${VIEWPORT.width} / ${VIEWPORT.height}` }}
         />
         {!hasFrame && (
-          <div className="absolute inset-0 grid place-items-center text-sm text-slate-400">
+          <div className="absolute inset-0 grid place-items-center text-sm text-muted">
             <span className="animate-pulse">{t.waitingForSandbox}</span>
           </div>
         )}

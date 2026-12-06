@@ -1,6 +1,6 @@
-# CLAUDE.md: SafeQR
+# CLAUDE.md: QRSper
 
-You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans QR codes **without opening them**, checks the URL (rules + threat-intel + an optional AI sandbox) and shows the page inside a **sandboxed screen in the app** so the user's device never touches it. Full spec: `docs/HANDOFF.md` (status in §18). Setup: `README.md`. Diagrams: `docs/diagrams/`. Read the spec before large changes.
+You are working on **QRSper**, a 7-hour hackathon project: a web app that scans QR codes **without opening them**, checks the URL (rules + threat-intel + an optional AI sandbox) and shows the page inside a **sandboxed screen in the app** so the user's device never touches it. Full spec: `docs/HANDOFF.md` (status in §18). Setup: `README.md`. Diagrams: `docs/diagrams/`. Read the spec before large changes.
 
 ## Repo map
 - `apps/web`: Next.js (App Router) + Tailwind. A **mobile app UI** (phone-width shell, bars on both sides on desktop), QR decode, settings (localStorage), sandbox screen (canvas), verdict UI.
@@ -33,6 +33,7 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 - Frontend settings live in localStorage key `safeqr:settings` via `lib/settings.ts` (zod-validated, try/catch, defaults on failure). Use the `useSettings` hook; don't touch localStorage elsewhere.
 - User-facing text supports `en` and `bm`.
 - **UI is always a mobile app, even on a laptop.** Every page renders inside `AppShell`: a centred column `max-w-[430px] min-h-dvh` on a dark full-screen background (the side bars). Design single-column and mobile-first only; never add desktop breakpoints that widen the layout or add side panels. Sheets, toasts and modals open **inside the shell**, not across the full window. Use `100dvh` and safe-area insets. Test at 390px wide and on a 1440px laptop (it should look identical, just with bars).
+- **Look and feel** comes from the Figma file (light cream app, Lora headings, Poppins body, terracotta accent, green/amber/red verdict tints). Tokens live in `apps/web/app/globals.css` (`@theme`: `cream`, `card`, `ink`, `muted`, `line`, `accent`, `safe`, `warn`, `bad`). Use those classes, not raw slate/emerald colours. Screens use `Screen` (scrolling body + bottom action area).
 - Keep files small and boring. This is a hackathon: prefer working over clever.
 
 ## 🔒 Security invariants: NEVER break these

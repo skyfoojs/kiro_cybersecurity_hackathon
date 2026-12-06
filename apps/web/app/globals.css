@@ -1,11 +1,32 @@
 @import 'tailwindcss';
 
+/* QRSper design tokens, taken from the Figma file "Sunway x Kiro Cybersecurity Hackathon 2026 Design". */
+@theme {
+  --color-cream: #faf9f5;
+  --color-card: #fdfcf8;
+  --color-ink: #141413;
+  --color-muted: #625f56;
+  --color-line: #d6d1c4;
+  --color-accent: #d97757;
+  --color-accent-dark: #c4623f;
+  --color-accent-soft: #f5e6dc;
+  --color-safe: #3d5637;
+  --color-safe-bg: #e9eee1;
+  --color-warn: #714a16;
+  --color-warn-bg: #f5ead5;
+  --color-bad: #852d29;
+  --color-bad-bg: #f6e4de;
+  --font-heading: var(--font-lora), Georgia, serif;
+  --font-body: var(--font-poppins), system-ui, sans-serif;
+}
+
 html,
 body {
   height: 100%;
 }
 
 body {
+  font-family: var(--font-body);
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior: none;
 }

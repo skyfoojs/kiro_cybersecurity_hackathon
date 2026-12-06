@@ -1,4 +1,4 @@
-# SafeQR documentation
+# QRSper documentation
 
 Start with the repo-root [README](../README.md) for setup. This folder holds the design.
 

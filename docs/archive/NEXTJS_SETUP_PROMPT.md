@@ -1,4 +1,4 @@
-# Prompt: scaffold the SafeQR repo (paste into Claude Code at the repo root)
+# Prompt: scaffold the QRSper repo (paste into Claude Code at the repo root)
 
 > **Archived.** This one-off prompt created the initial skeleton and is kept for history only. It refers to `HANDOFF.md` and `CLAUDE.md` in the repo root; they are now `docs/HANDOFF.md` and `AGENTS.md`. For current setup see the root `README.md`.
 
@@ -6,7 +6,7 @@
 
 ---
 
-Read `HANDOFF.md` and `CLAUDE.md` first. Then scaffold the SafeQR monorepo exactly as described there. Goal: **a running skeleton in under 30 minutes** that the team can fill in. Prefer working stubs over completeness. Follow every security invariant in `CLAUDE.md`.
+Read `HANDOFF.md` and `CLAUDE.md` first. Then scaffold the QRSper monorepo exactly as described there. Goal: **a running skeleton in under 30 minutes** that the team can fill in. Prefer working stubs over completeness. Follow every security invariant in `CLAUDE.md`.
 
 ## 1. Monorepo
 - npm workspaces: `apps/*`, `packages/*`. Root `tsconfig.base.json` (strict, `noUncheckedIndexedAccess`, `moduleResolution: Bundler`).
@@ -30,7 +30,7 @@ Export TS source directly (no build step). Using zod, define:
 - `lib/api.ts`: `startScan(url, deepScan)`; base URLs from `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL`.
 - `hooks/useScanStream.ts`: opens `WS /stream?session=`, parses `WsEvent`s into state (hops, rules, sources, thoughts, notices, verdict, error), exposes `send(WsInput)`, and passes frames to a callback (not React state).
 - **Layout: the app is ALWAYS a mobile app, even on a laptop** (HANDOFF §2):
-  - `AppShell` in `app/layout.tsx` wraps everything. Outer `<body>`: full-screen dark background (`bg-neutral-900`), which forms the **bars on both sides** on desktop. Inner column: `relative mx-auto w-full max-w-[430px] min-h-dvh` with the app background, `overflow-hidden`, plus a subtle shadow/ring on screens wider than 430px. Optionally a small, non-interactive SafeQR wordmark in the side bars on wide screens only.
+  - `AppShell` in `app/layout.tsx` wraps everything. Outer `<body>`: full-screen dark background (`bg-neutral-900`), which forms the **bars on both sides** on desktop. Inner column: `relative mx-auto w-full max-w-[430px] min-h-dvh` with the app background, `overflow-hidden`, plus a subtle shadow/ring on screens wider than 430px. Optionally a small, non-interactive QRSper wordmark in the side bars on wide screens only.
   - Inside the shell: a sticky top app bar (logo + ⚙️), scrollable `<main>`, and a sticky `BottomNav` (Scan · History · Settings), padded with `env(safe-area-inset-*)`.
   - **Single-column, mobile-first only.** No `lg:`/`md:` layouts that widen the UI or add side panels. Bottom sheets, toasts and modals are positioned **inside the shell** (`absolute` within the shell, not `fixed` to the window), so they never spill into the side bars.
   - Add `viewport` metadata (`width=device-width, initial-scale=1, viewport-fit=cover`) and a `manifest.json` so it can be added to a phone's home screen.

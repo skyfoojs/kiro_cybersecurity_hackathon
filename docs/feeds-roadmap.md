@@ -3,7 +3,7 @@
 > **Status: implemented (Phases 1 to 6), with the deviations listed under "Findings" at the bottom.** This file stays as the design reference for the feed layer. For setup and commands see the repo-root `README.md`.
 >
 > For Claude Code. Read this whole file, then work through the phases in order.
-> Context: [`HANDOFF.md`](HANDOFF.md) (Safe QR Scanner). This roadmap implements the **S: third-party sources** layer, specifically the *downloadable list* sources, stored as JSON files.
+> Context: [`HANDOFF.md`](HANDOFF.md) (QRSper). This roadmap implements the **S: third-party sources** layer, specifically the *downloadable list* sources, stored as JSON files.
 
 ---
 

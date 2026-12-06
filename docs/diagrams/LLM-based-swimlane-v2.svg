@@ -10,7 +10,7 @@
  <marker id="arr_grey" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#444"/></marker>
 </defs>
 <rect width="1760" height="1950" fill="white"/>
-<text x="880.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222">Safe QR Scanner: how Claude reads the page</text>
+<text x="880.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222">QRSper: how Claude reads the page</text>
 <text x="880.0" y="58" font-size="14" text-anchor="middle" font-weight="normal" fill="#555">Claude extracts facts only. A second model can only challenge them. Code turns facts into points.</text>
 <rect x="20" y="80" width="280" height="1850" fill="#FDF0E6" stroke="#C55A11" stroke-width="1.5"/>
 <rect x="20" y="80" width="280" height="54" fill="#C55A11"/>
