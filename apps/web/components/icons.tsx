@@ -75,9 +75,11 @@ export const ClockIcon = () => (
     <path d="M12 8v4l3 2" />
   </Svg>
 );
+/** Settings: two sliders. */
 export const GearIcon = () => (
-  <Svg box={24} sw={2}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.100 2.100M16.300 16.300l2.100 2.100M5.600 18.400l2.100-2.100M16.300 7.700l2.100-2.100" />
+  <Svg box={24} sw={1.8}>
+    <path d="M4 8h9M17 8h3M4 16h3M11 16h9" />
+    <circle cx="15" cy="8" r="2" />
+    <circle cx="9" cy="16" r="2" />
   </Svg>
 );

@@ -219,7 +219,7 @@ export function Scanner({ lang, onResult }: { lang: Language; onResult: (raw: st
             placeholder="https://…"
             className="h-[54px] w-full rounded-lg border border-line bg-card px-4 outline-none focus:border-accent"
           />
-          <PrimaryButton>
+          <PrimaryButton submit>
             <CheckIcon />
             {t.check}
           </PrimaryButton>

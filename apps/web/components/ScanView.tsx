@@ -4,12 +4,12 @@ import { useRef, useState, type ReactNode } from 'react';
 import { HttpUrl, type Language, type Settings, type Verdict } from '@safe-qr/shared';
 import { useScanStream } from '@/hooks/useScanStream';
 import { strings } from '@/lib/i18n';
-import { EventFeed } from './EventFeed';
 import { BackIcon, ChevronIcon, ExternalIcon, ScanIcon } from './icons';
 import { RedirectMap } from './RedirectMap';
 import { SandboxScreen, type FrameSink } from './SandboxScreen';
 import { PrimaryButton, Screen, SecondaryButton } from './Screen';
-import { RiskMeter, VerdictCard } from './VerdictCard';
+import { ScanActivity } from './ScanActivity';
+import { RiskScore, VerdictCard } from './VerdictCard';
 
 function hostOf(url: string): string {
   try {
@@ -91,7 +91,7 @@ function ResultActions({
 }
 
 function Panel({ children }: { children: ReactNode }) {
-  return <div className="mt-5 space-y-4 border-t border-line pt-5">{children}</div>;
+  return <div className="mt-5 space-y-3">{children}</div>;
 }
 
 /** Live scan: "Checking…" until the verdict arrives, then the verdict. Details hold everything technical. */
@@ -123,20 +123,28 @@ export function LiveScanView({
 
   // The sandbox canvas stays mounted (just hidden) so frames keep drawing while details are closed.
   const technical = (
-    <div className={open || !verdict ? '' : 'hidden'}>
+    <div className={open ? '' : 'hidden'}>
       <Panel>
+        {verdict && <RiskScore verdict={verdict} lang={lang} />}
         {deepScan && (
           <SandboxScreen
-            domain={hostOf(verdict?.finalUrl ?? url)}
             lang={lang}
+            ended={Boolean(verdict)}
             interactive={settings.interactive && verdict?.risk === 'safe'}
             frameSink={frameSink}
             onInput={stream.send}
           />
         )}
-        {verdict && <RiskMeter verdict={verdict} lang={lang} />}
-        <RedirectMap hops={stream.hops} lang={lang} />
-        <EventFeed rules={stream.rules} sources={stream.sources} thoughts={stream.thoughts} notices={stream.notices} lang={lang} />
+        <RedirectMap hops={stream.hops} lang={lang} finalUrl={verdict?.finalUrl} />
+        <ScanActivity
+          rules={stream.rules}
+          sources={stream.sources}
+          thoughts={stream.thoughts}
+          notices={stream.notices}
+          deepScan={deepScan}
+          finished={Boolean(verdict)}
+          lang={lang}
+        />
       </Panel>
     </div>
   );
@@ -165,7 +173,7 @@ export function LiveScanView({
           <p className="mt-2 break-all text-sm font-semibold text-muted">{hostOf(url)}</p>
           {errorText && <p className="mt-4 rounded-xl bg-warn-bg p-3 text-sm text-warn">{errorText}</p>}
         </div>
-        {open && technical}
+        {technical}
       </Screen>
     );
   }
@@ -186,8 +194,8 @@ export function CachedScanView({ verdict, settings, onReset }: { verdict: Verdic
       <VerdictCard verdict={verdict} lang={lang} cached />
       {open && (
         <Panel>
-          <RiskMeter verdict={verdict} lang={lang} />
-          <RedirectMap hops={verdict.hops} lang={lang} />
+          <RiskScore verdict={verdict} lang={lang} />
+          <RedirectMap hops={verdict.hops} lang={lang} finalUrl={verdict.finalUrl} />
         </Panel>
       )}
     </Screen>

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 export function Screen({ children, actions, center }: { children: ReactNode; actions?: ReactNode; center?: boolean }) {
   return (
     <div className="flex h-full flex-col">
-      <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 ${center ? 'flex flex-col' : ''}`}>
+      <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-5 pt-14 ${center ? 'flex flex-col' : ''}`}>
         {center ? <div className="my-auto">{children}</div> : children}
       </div>
       {actions && (
@@ -18,9 +18,9 @@ export function Screen({ children, actions, center }: { children: ReactNode; act
 
 const BASE = 'flex min-h-[54px] w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition';
 
-export function PrimaryButton({ children, onClick }: { children: ReactNode; onClick?: () => void }) {
+export function PrimaryButton({ children, onClick, submit }: { children: ReactNode; onClick?: () => void; submit?: boolean }) {
   return (
-    <button type="button" onClick={onClick} className={`${BASE} bg-accent text-ink hover:bg-accent-dark`}>
+    <button type={submit ? 'submit' : 'button'} onClick={onClick} className={`${BASE} bg-accent text-ink hover:bg-accent-dark`}>
       {children}
     </button>
   );
