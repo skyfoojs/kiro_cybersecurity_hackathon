@@ -1,0 +1,2 @@
+# Load into the local blocklist source (S) so the rules-phish site gets a threat-intel hit offline.
+127.0.0.1:5102
