@@ -7,7 +7,7 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 - `apps/api`: Node + TypeScript + Express + `ws`. Orchestrator, rules engine, sources, sandbox control, LLM, scoring.
 - `apps/api/config/*.json`: **all rules, brands, blocklist and scoring config.** No database.
 - `packages/shared`: zod schemas + TS types for every HTTP/WS contract and for settings. **Change contracts here first**, then update both apps.
-- `sandbox/`: Playwright browser container image.
+- `sandbox/`: Playwright browser image for Vercel Sandbox (pushed to Vercel Container Registry) + `browser-server.ts`, which runs inside the microVM.
 - `demo/sus-demo-site`: fictional "Bank Kenari" phishing test target (ports 5001/5002).
 
 ## Commands
@@ -15,7 +15,9 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 - `npm run dev`: web (:3000) + api (:4000)
 - `npm run demo`: demo phishing site
 - `npm run typecheck`: must pass before you say you're done
-- `npm run sandbox:build`: build the sandbox image
+- `npm run sandbox:build` / `sandbox:test`: build the slim sandbox image locally (`linux/amd64`) and test it against the demo site
+- `npm run sandbox:push`: push the image to Vercel Container Registry; prints the `SANDBOX_IMAGE=` value
+- `npm run sandbox:smoke`: one real Vercel Sandbox end to end (boot, firewall, scan, cleanup)
 
 ## Conventions
 - TypeScript strict everywhere. No `any`. Use `unknown` + zod at every boundary (HTTP body, WS message, JSON config, LLM output, localStorage, third-party API responses).
@@ -36,8 +38,8 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open for real" button on a **safe** verdict.
 5. **QR output is a plain string.** Only `http(s)` goes to the API; `WIFI:`, `sms:`, `tel:`, `intent:` etc. show a warning.
 6. **SSRF:** block private/loopback/link-local/metadata IPs at DNS-resolve time, before the scan **and** on every request inside the sandbox. `DEMO_ALLOW_HOSTS` is a dev-only bypass.
-7. **Secrets only in the API process.** Never in `apps/web`, never in `NEXT_PUBLIC_*`, never in sandbox containers, never in localStorage.
-8. **Never mount `docker.sock` into the sandbox.** Sandbox containers use hard-coded hardened options (see HANDOFF §7.3). Never build shell commands from user input.
+7. **Secrets only in the API process.** Never in `apps/web`, never in `NEXT_PUBLIC_*`, never in sandboxes, never in localStorage.
+8. **Sandboxes are throwaway Vercel Sandbox microVMs** created with hard-coded options (see HANDOFF §7.3): `persistent: false`, no env/secrets, no exposed ports, firewall denies private ranges, always stopped after the scan. The URL goes in over stdin as zod-validated JSON; the sandbox answers with JSON lines on stdout that the API zod-validates and size-caps line by line. Never build shell commands or command arguments from user input.
 9. **Untrusted page content** goes to the LLM wrapped in `<untrusted_page>` and visible-only. Hidden text and injection attempts are evidence (R-HIDDEN, R-INJECT).
 10. **Render untrusted text as text.** Never `dangerouslySetInnerHTML` for page text, LLM output or source details.
 11. The only client inputs the API accepts are `{ url, deepScan }` and, in interactive mode, `tap`/`scroll`. All are zod-validated and rate-limited.

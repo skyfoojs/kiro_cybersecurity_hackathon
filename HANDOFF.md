@@ -73,8 +73,8 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
                           │ (parallel)         │ (parallel)          │ (only if deepScan)
                ┌──────────▼───────┐  ┌─────────▼────────┐  ┌─────────▼──────────────────┐
                │ R: Rules engine  │  │ S: Threat intel  │  │ Sandbox + LLM              │
-               │ rules.json       │  │ VirusTotal, GSB, │  │ Playwright throwaway       │
-               │ brands.json      │  │ URLhaus, urlscan,│  │ container + Claude         │
+               │ rules.json       │  │ VirusTotal, GSB, │  │ Vercel Sandbox microVM     │
+               │ brands.json      │  │ URLhaus, urlscan,│  │ (Playwright) + Claude      │
                │ R1 (URL/network) │  │ blocklist.json   │  │ R2 page facts + AI extract │
                └──────────┬───────┘  └─────────┬────────┘  └─────────┬──────────────────┘
                           └────────────────────┴─────────────────────┘
@@ -158,7 +158,7 @@ type Settings = {
 ```
 
 - UI: a ⚙️ **Settings** sheet with toggles. Changes apply to the **next** scan.
-- The client sends `deepScan` with each `/scan` request. **The server decides**: it may force `deepScan=false` when the sandbox pool is busy or down, and tells the client via a WS `notice` event.
+- The client sends `deepScan` with each `/scan` request. **The server decides**: it forces `deepScan=false` when Vercel Sandbox is unavailable (no credentials configured), and tells the client via a WS `notice` event.
 - `deepScan` only **reduces** what runs. It never changes how the remaining results are scored.
 - **Deep Scan OFF consequences:** R2 rules (page facts) and the LLM don't run, so their signals are "unknown", not "safe". The verdict shows the "⚡ Quick check" badge and the text *"Turn on Deep Scan for a full check."*
 - Nothing sensitive goes in localStorage: no API keys, no scan history with full URLs (an optional history may keep hostnames only).
@@ -211,20 +211,52 @@ Handler signature: `(ctx: RuleContext, def: RuleDef) => Promise<RuleResult>`. On
 
 ### 7.3 Sandbox + LLM (only when `deepScan` is true)
 
-**Sandbox:**
-- One **throwaway Docker container per scan** (pre-warmed pool of 2–3).
-- Image: `mcr.microsoft.com/playwright` (version must match `package.json`), running as `pwuser`.
-- Hardening:
-  - `AutoRemove`, `ReadonlyRootfs`, `/tmp` as tmpfs, `CapDrop: ALL`, `no-new-privileges`
-  - 1 GB memory, 1 CPU, `PidsLimit 200`
-  - hard kill after 60s
-- Network: `sandbox-net` (internet only, private ranges blocked) **plus** a Playwright route guard against private IPs at every request.
-- **No secrets** in this container, and **never mount `docker.sock`** into it.
-- Mobile device profile, downloads off, permissions denied.
-- Live view: Chrome DevTools Protocol `Page.startScreencast` → JPEG frames → API → WebSocket → `<canvas>` in the sandbox screen.
-- Backup: Playwright `recordVideo`.
+**Sandbox: one throwaway [Vercel Sandbox](https://vercel.com/docs/vercel-sandbox) microVM per scan.**
 
-**Agent:** mostly **scripted** (load → scroll → highlight risky inputs), plus **1–2 Claude calls** with a screenshot and the visible text.
+Why not Docker: a Docker container shares the host kernel, and the host that starts containers holds our API keys and the Docker socket (root-equivalent). A browser exploit plus a container escape would own both. Each Vercel Sandbox is a Firecracker microVM with its own kernel on Vercel's hardware, so a compromised browser lands in a VM with nothing of ours in it.
+
+- **Image:** slim `sandbox/Dockerfile` (Node 24 + headless Chromium only), pushed to Vercel Container Registry. Build, test and push: see **Sandbox image** below. Sandbox ignores `CMD`; the API starts the browser itself with `sandbox.runCommand('node', ['browser-server.ts'])`.
+- **Created by the API** (`apps/api/src/sandbox/pool.ts`) with hard-coded options; nothing comes from user input:
+  - `image: SANDBOX_IMAGE` from env (pin the git-SHA tag). Unset = deep scan off.
+  - `persistent: false`: the filesystem is discarded on stop. Sandboxes are persistent by default, so this flag is what makes the box self-destruct.
+  - `timeout: 90s` for the VM, `timeoutMs: 60s` for the browser command (SIGKILL), the browser's own 55s limit, plus our `SCAN_TIMEOUT_MS`. Always `stop()` + `delete()` afterwards, on every path.
+  - `resources: { vcpus: 1 }` (2 GB RAM), `ports: []` (exposed ports get a **public** URL, so we expose none), `env: {}`, no drives, no Vercel-managed credentials.
+  - **Firewall:** `subnets.allow: ["0.0.0.0/0"]` + `subnets.deny: BLOCKED_IPV4_RANGES` (private, loopback, link-local, metadata). Deny always wins; broad allow is needed because plain-HTTP sites can't be matched by domain. Vercel's API **rejects IPv6 CIDRs** (`Invalid CIDR "::/0"`), and a user-defined policy denies whatever isn't allowed, so **all IPv6 egress is blocked**. Verified on Vercel: `169.254.169.254`, `10.0.0.1`, `127.0.0.1`, `[fd00::1]`, `[fd00:ec2::254]` unreachable; `https://example.com` reachable.
+- **Second SSRF layer inside the VM:** a Playwright route guard resolves every request's host and aborts private ranges (`BLOCKED_IPV4_RANGES` + `BLOCKED_IPV6_RANGES` from shared, sent in the `start` command). Non-http(s) requests are aborted.
+- **No secrets** ever go into a sandbox (not in `env`, args, files or stdin). Vercel credentials live only in the API process.
+- **Protocol** (no network port, no token): JSON lines over the command's stdin/stdout.
+  - API → sandbox (stdin): one `SandboxCommand` `{ type: 'start', url, blockedRanges }`, then stdin closes. The URL is never in a shell string or argument.
+  - Sandbox → API (stdout): `SandboxEvent` = `frame { data, ts }` | `screenshot { data }` | `facts { facts }` | `error { message }`. **stdout is protocol only**; all logging goes to stderr.
+  - The API (`apps/api/src/sandbox/run.ts`) zod-validates **every** stdout line, ignores non-JSON and unknown shapes, and drops oversized lines without buffering them (frames > ~200 KB, facts > ~100 KB, screenshot > ~400 KB; limits in `SANDBOX_LIMITS`). stderr is logged (bounded), never parsed.
+  - The browser fits `facts` under the cap itself (trims scripts/text first), because a missing `facts` line fails the deep scan closed.
+- **Browser** (`sandbox/browser-server.ts`, run with plain `node`: erasable TypeScript only, `erasableSyntaxOnly` on): iPhone-sized mobile profile (390×844), downloads blocked (names recorded for R-DL), permissions denied, service workers blocked, dialogs dismissed. `chromiumSandbox: false`, acceptable **only** because the microVM is the isolation boundary. In-page collection runs in a CDP isolated world, so the page can't tamper with it.
+- **Boot in parallel:** the VM is created while R1 ∥ S run; the URL is only sent once R1 found no hard block (blocked links are never opened, not even in the sandbox).
+- **Live view:** CDP `Page.startScreencast` (JPEG q60, max 390 px wide) → **capped at 5 fps**, newest frame wins; frames are **dropped, never queued**, while stdout is backed up → API → WS `frame` → `<canvas>`. Chrome only emits frames when the page repaints, so a static page sends ~1 fps.
+- **Page facts** (`PageFacts` in shared) feed R2: main-frame navigations classified `http`/`meta`/`js` (meta/JS become extra hops in the redirect map), visible vs hidden text, meta/alt/aria/title texts, comments, inputs, forms, request URLs, inline scripts, blocked downloads.
+- **Measured** (Dec 2026, `iad1`): `Sandbox.create` 0.9–1.5 s; full browser scan of `example.com` ~8 s; `stop` + `delete` 1.7–8.9 s (runs after the verdict, so users don't wait for it). Frame delivery over Vercel's log stream ~150–400 ms.
+- **Limits to know:** Hobby plan = 10 concurrent sandboxes (keep `MAX_ACTIVE_SCANS` ≤ that), billed per active CPU + memory time. Set a spending cap in Vercel, like the LLM account.
+- **Credentials:** `VERCEL_OIDC_TOKEN` from `npx vercel link && npx vercel env pull` at the repo root (lands in `.env.local`, which the API loads; expires after 12h), or `VERCEL_TOKEN` + `VERCEL_TEAM_ID` + `VERCEL_PROJECT_ID`. Without credentials or `SANDBOX_IMAGE`, `/health` reports `sandboxAvailable: false` and scans run in quick mode.
+
+#### Sandbox image
+
+| | |
+|---|---|
+| Base | `node:24-bookworm-slim` + `ca-certificates` + Playwright **1.65.2** `--only-shell chromium` (headless shell + its system libs). Same version as `sandbox/package.json` |
+| Size | **~306 MB** compressed in VCR (zstd), ~850 MB unpacked. The old full Playwright image (`Dockerfile.full`) is **~993 MB** compressed |
+| User | `node` (non-root). Code at `/app` owned by root (read-only for the runtime user). `HOME=/tmp`, browsers in `/ms-playwright` |
+| Runtime env | none required. No secrets, no `EXPOSE` |
+| Layers | `package.json` + lock → `npm ci` + Chromium (big, cached) → `browser-server.ts` **last** (a code change re-pushes ~10 KB) |
+
+Commands (repo root, Docker Desktop running):
+- `npm run sandbox:build`: local `linux/amd64` build (emulated on Apple Silicon, ~2.5 min) → `safeqr-sandbox:local`.
+- `npm run sandbox:test`: runs the image like Vercel does (stdin/stdout) against `demo/sus-demo-site`. Checks: non-root, no secret-looking env/history, no exposed ports, bad start command rejected, private address blocked by the route guard, ≥1 frame + `facts` within 30 s, every stdout line valid, meta+JS hops, password field, `/api/collect` form, hidden text. Prints fps, latency and frame size. (Reaching the demo on the host's private Docker address needs a **test-only** empty `blockedRanges`, like `DEMO_ALLOW_HOSTS`.)
+- `npm run sandbox:push`: `vercel vcr login docker`, then builds + pushes `safeqr-sandbox:<git-short-sha>` and `:latest`, prints `SANDBOX_IMAGE=…`. Uncommitted `sandbox/` changes get a `-dirty-…` tag. Wait for **Ready** (`npx vercel vcr image ls safeqr-sandbox`) before using it.
+- `npm run sandbox:smoke`: one real sandbox from `SANDBOX_IMAGE`: boot time, firewall probes, browser scan of `https://example.com`, cleanup.
+- CI: `.github/workflows/sandbox-image.yml` builds natively on amd64 and pushes on changes to `sandbox/**` (needs `VERCEL_TOKEN` secret + `VERCEL_TEAM_ID`, `VCR_TEAM_SLUG`, `VCR_PROJECT` repo variables). Use it to avoid big uploads from a Mac or venue Wi-Fi.
+- **Rollback:** build `sandbox/Dockerfile.full` (full Playwright image) with `docker buildx build --platform linux/amd64 -f sandbox/Dockerfile.full`, push it under a new tag, point `SANDBOX_IMAGE` at it.
+- **Plan B if the push isn't done before the event:** skip the registry. Create one sandbox from a Vercel managed image (`vercel/sandbox/node:24`), install Playwright + Chromium in it with `sudo`, write `browser-server.ts`, take a snapshot (set snapshot expiry to 0), and boot scans from `source: { type: 'snapshot', snapshotId }`. Needs a small change in `pool.ts`.
+
+**Agent:** mostly **scripted** (load → let meta/JS redirects settle → scroll → outline risky inputs in red), plus **1–2 Claude calls** with a screenshot and the visible text.
 
 **LLM safety (non-negotiable):**
 1. **The LLM never outputs a risk level.** It only extracts facts, using a forced schema:
@@ -301,14 +333,16 @@ Returns `{ ok, sandboxAvailable, rulesLoaded }`.
 | Threat | Mitigation |
 |---|---|
 | Spamming `/scan` | `express-rate-limit` 5/min/IP + global `MAX_ACTIVE_SCANS` + a spending cap on the LLM account |
-| Malicious input | zod; the URL + `deepScan` flag are the **only** user inputs; container config is hard-coded |
-| Command injection into Docker | Use `dockerode` with fixed options, never shell strings |
-| SSRF | DNS check before the scan **and** on every request in the sandbox **and** a network firewall. `DEMO_ALLOW_HOSTS` is dev-only |
+| Malicious input | zod; the URL + `deepScan` flag are the **only** user inputs; sandbox config is hard-coded |
+| Command injection into the sandbox | `@vercel/sandbox` SDK with fixed options; the URL goes in as a zod-validated JSON line on stdin, never a shell string or argument |
+| SSRF | DNS check before the scan **and** at every redirect hop (API) **and** the Vercel Sandbox firewall deny list **and** the Playwright route guard. `DEMO_ALLOW_HOSTS` is dev-only and only affects the API |
+| Sandbox escape | Firecracker microVM per scan, non-persistent, no secrets, no exposed ports |
 | Free-proxy abuse | Only the scanned URL and its redirects, 60s cap, no typing |
 | Session hijack | Random 24-byte ID tied to the requester's IP; expires after 60s |
-| Repeated scans | In-memory verdict cache per final domain |
+| Repeated scans | In-memory verdict cache per URL + mode |
+| Cost abuse | Rate limit + `MAX_ACTIVE_SCANS` + Vercel spending cap |
 
-**Trust zones:** the user is untrusted, the website is untrusted, the LLM is untrusted, and localStorage is untrusted. Only the rules engine, the config JSON and the orchestrator are trusted.
+**Trust zones:** the user is untrusted, the website is untrusted, the sandbox and everything it reports are untrusted, the LLM is untrusted, and localStorage is untrusted. Only the rules engine, the config JSON and the orchestrator are trusted.
 
 ---
 
@@ -317,10 +351,10 @@ Returns `{ ok, sandboxAvailable, rulesLoaded }`.
 | Layer | Choice |
 |---|---|
 | Frontend | Next.js (App Router) + React + Tailwind; **mobile app shell (max 430px) with side bars on desktop**; `BarcodeDetector` with `jsQR` fallback; `<canvas>` sandbox screen; localStorage settings |
-| API | Node + TypeScript (Express), `ws`, `zod`, `express-rate-limit`, `dockerode` |
-| Shared | `packages/shared`: zod schemas + TS types for HTTP/WS contracts and settings |
+| API | Node + TypeScript (Express), `ws`, `zod`, `express-rate-limit`, `@vercel/sandbox` |
+| Shared | `packages/shared`: zod schemas + TS types for HTTP/WS contracts, the API ↔ sandbox protocol, and settings |
 | Storage | JSON config files + in-memory Maps + optional JSONL log. **No DB** |
-| Sandbox | Docker + Playwright (Chromium), CDP screencast |
+| Sandbox | Vercel Sandbox (Firecracker microVM) + Playwright (Chromium), CDP screencast, image in Vercel Container Registry |
 | LLM | Claude via Anthropic TS SDK (tool use / structured output) |
 | Threat intel | VirusTotal, Google Safe Browsing, URLhaus, (urlscan.io) |
 | Demo target | `demo/sus-demo-site` (fictional "Bank Kenari"), already built and tested |
@@ -346,21 +380,25 @@ safe-qr/
 │           ├── pipeline.ts           # orchestrates R1 ∥ S ∥ (sandbox → R2 → LLM)
 │           ├── rules/                # one handler per rule id + registry
 │           ├── sources/              # blocklist, virustotal, gsb, urlhaus
-│           ├── sandbox/              # pool.ts, stream.ts, pageFacts.ts
+│           ├── sandbox/              # pool.ts (create/destroy microVM), run.ts (stdin/stdout protocol), pageFacts.ts
 │           ├── llm/                  # extract.ts, prompt.ts
 │           ├── security/             # ssrf.ts, rateLimit.ts, sessions.ts
 │           └── scoring.ts
 ├── packages/shared/src/index.ts      # contracts (zod + types)
-├── sandbox/                          # Dockerfile + browser-server.ts
+├── sandbox/                          # Dockerfile (slim, → VCR), Dockerfile.full (rollback), browser-server.ts (runs inside the microVM)
+├── scripts/                          # sandbox-push.mts, test-sandbox.ts, sandbox-smoke.ts
+├── .github/workflows/                # sandbox-image.yml (CI build + push on amd64)
 ├── demo/sus-demo-site/
-├── docker-compose.yml
+├── docker-compose.yml                # optional: api + demo site in containers (no sandboxes)
 ├── CLAUDE.md
 └── HANDOFF.md
 ```
 
 ### Env vars (API ONLY)
 ```
-ANTHROPIC_API_KEY=  VIRUSTOTAL_API_KEY=  GSB_API_KEY=  URLSCAN_API_KEY=
+ANTHROPIC_API_KEY=  ANTHROPIC_MODEL=  VIRUSTOTAL_API_KEY=  GSB_API_KEY=  URLSCAN_API_KEY=
+VERCEL_OIDC_TOKEN=                       # or: VERCEL_TOKEN= VERCEL_TEAM_ID= VERCEL_PROJECT_ID=
+SANDBOX_IMAGE=safeqr-sandbox:latest  SANDBOX_REGION=
 PORT=4000  WEB_ORIGIN=http://localhost:3000
 MAX_ACTIVE_SCANS=5  SCAN_TIMEOUT_MS=60000  SOURCE_TIMEOUT_MS=5000
 DEMO_ALLOW_HOSTS=            # dev only
@@ -376,7 +414,7 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 | **0:00–0:30** | Scaffold the repo (see `NEXTJS_SETUP_PROMPT.md`), config JSON files, demo site running, print QR codes | `npm run dev` boots web + api; `/health` shows rules loaded |
 | **0:30–2:00** | **R1 rules** from JSON + HTTP redirect unwrapper + `/scan` (zod, rate-limit) | Demo QR → hop list + rule hits stream over WS |
 | **0:30–2:00** (parallel) | **Frontend**: QR decode, Settings sheet (localStorage), WS client, verdict card | App shell looks like a phone app on the laptop (bars both sides); camera → URL → streamed events; toggling Deep Scan changes the request |
-| **2:00–3:30** | **Sandbox**: Playwright container, CDP screencast → sandbox screen, R2 page facts | Demo phishing page renders live in the sandbox screen with red outlines |
+| **2:00–3:30** | **Sandbox**: push the image to VCR, Vercel credentials in `.env`, host the demo site publicly, R2 rules on page facts | Public demo phishing page renders live in the sandbox screen with red outlines |
 | **3:30–4:30** | **S sources** (blocklist + VirusTotal + GSB), `allSettled` + timeouts | Source results stream in, with Deep Scan on or off |
 | **4:30–5:30** | **LLM extract** + **scoring.ts** from `scoring.json` | Demo → 🚨 PHISHING (deep) / ⚠️ or 🚨 (quick); legit → ✅ |
 | **5:30–6:15** | Polish: BM/EN, risk meter, injection-caught highlight, Quick-check badge | Looks like a real phone app on the projector and on a phone |
@@ -384,7 +422,7 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 
 **Must have:** QR decode → R1 rules → S blocklist → scoring → verdict, plus the settings toggle.
 **Should have:** sandbox live view, R2, LLM extraction, VirusTotal/GSB.
-**Could have:** container pool, interactive taps, scan log stat, Turnstile.
+**Could have:** pre-warmed sandbox (snapshot), interactive taps, scan log stat, Turnstile.
 
 ---
 
@@ -400,7 +438,7 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
    - Verdict: 🚨 96/100. Try typing: blocked.
 4. **Settings (15s):** Turn Deep Scan off and re-scan. It's still flagged, from rules + blocklist alone, in about 1 second. "Fast mode for everyday use, deep mode when unsure."
 5. **Contrast (10s):** Legit Bank Kenari QR → ✅ → "Open for real".
-6. **Architecture (25s):** One slide with the trust zones, the self-destructing container, and the JSON-configurable rules.
+6. **Architecture (25s):** One slide with the trust zones, the self-destructing microVM, and the JSON-configurable rules.
 7. **Close (10s):** "Your phone never touched that site."
 
 ---
@@ -411,7 +449,9 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
   - Legit: `http://localhost:5001`
   - **QR entry (4 hops):** `http://localhost:5002/s/kenari-parking`
 - Add `bankkenari-secure-verify.test` to `blocklist.json` and Bank Kenari to `brands.json`.
-- Set `DEMO_ALLOW_HOSTS`, or the SSRF guard (correctly) blocks localhost.
+- Set `DEMO_ALLOW_HOSTS`, or the SSRF guard (correctly) blocks localhost. This only affects the API (quick checks).
+- **Deep scan needs a public demo site.** Hosts in `DEMO_ALLOW_HOSTS` automatically get a quick check with a notice, because a cloud sandbox can't reach them. Sandboxes run in Vercel's cloud and can't reach `localhost`, and their firewall blocks private ranges. Deploy the demo site (e.g. as its own Vercel project), add its public hostnames to `blocklist.json` / `brands.json`, and print QR codes for those URLs.
+- Offline backup: quick mode against the local demo site + a recorded video of a deep scan.
 
 ---
 
@@ -419,7 +459,11 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 
 - [ ] Tune `scoring.json` thresholds against 5 safe + 5 phishing samples.
 - [ ] Real brand list for `brands.json` after the demo (MY banks, e-wallets, couriers, LHDN/JPJ/PDRM). Bank Kenari only for now.
-- [ ] Container pool vs. one long-lived browser with a fresh context per scan. Decide at 2:00.
+- [x] ~~Container pool vs. one long-lived browser~~ → one Vercel Sandbox microVM per scan.
+- [ ] Sandbox region: `sin1` (Singapore) is closest to Malaysian users; check it's available for the project.
+- [x] ~~Boot time per scan~~: `Sandbox.create` 0.9–1.5 s, scan of a simple page ~8 s. No pre-warming needed for now.
+- [ ] Interactive mode: the sandbox currently stops when the verdict is sent. Taps/scroll need it kept alive after a **safe** verdict and a stdin `tap`/`scroll` command.
+- [ ] Hosting the API on Vercel Functions: WebSockets work (public beta) but instances don't share memory, so sessions/cache/rate limits need Redis, or the scan must start over the WebSocket itself. Hosting the API on any normal Node host avoids this.
 - [ ] Check free-tier limits for VirusTotal / GSB / urlscan before the event.
 - [ ] Owners: Frontend + settings / API + R + config / Sandbox / S + LLM + scoring.
 
@@ -429,3 +473,14 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 - Only scan URLs from QR codes users submit; never use the sandbox to probe third parties.
 - Fake credentials only, and only on our own demo site.
 - Tell the organisers beforehand that we'll load a demo phishing page on the event network.
+
+## 18. Hosting (live site)
+
+| Part | Where | Notes |
+|---|---|---|
+| `apps/web` | Vercel project | Set `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` to the API's public URL |
+| `apps/api` | Any Node host with long-lived processes (simplest), or Vercel Functions | Set `WEB_ORIGIN` to the web app's URL. On Vercel Functions see §16 (shared state) |
+| Sandboxes | Vercel Sandbox, image in VCR | Credentials only in the API's env. Spending cap on |
+| `demo/sus-demo-site` | Its own public deployment | Needed for deep scans of the demo |
+
+Never set `DEMO_ALLOW_HOSTS` in production.

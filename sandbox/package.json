@@ -1,14 +1,20 @@
 {
-  "name": "safeqr-sandbox",
+  "name": "@safe-qr/sandbox",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Throwaway Playwright browser. Playwright version MUST match the Dockerfile image tag.",
+  "description": "Throwaway browser for Vercel Sandbox. Playwright version MUST match the browser installed in the Dockerfile.",
+  "engines": {
+    "node": ">=22.18.0"
+  },
   "scripts": {
-    "start": "tsx browser-server.ts"
+    "start": "node browser-server.ts",
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "playwright": "1.65.2",
-    "tsx": "^4.23.15"
+    "playwright": "1.65.2"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0"
   }
 }

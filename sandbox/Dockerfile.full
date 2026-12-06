@@ -1,0 +1,15 @@
+# ROLLBACK ONLY. The full Playwright image (Chromium + Firefox + WebKit, ~1 GB compressed).
+# Use it if the slim image breaks:  docker buildx build --platform linux/amd64 -f sandbox/Dockerfile.full ...
+# Tag MUST match the "playwright" version in package.json.
+FROM mcr.microsoft.com/playwright:v1.65.2-noble
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+COPY browser-server.ts ./
+
+# Vercel Sandbox ignores CMD/ENTRYPOINT: the API starts `node browser-server.ts` with
+# sandbox.runCommand() and talks to it over stdin/stdout. No secrets, no ports.
+USER pwuser
+ENV HOME=/tmp NODE_ENV=production
+CMD ["node", "browser-server.ts"]

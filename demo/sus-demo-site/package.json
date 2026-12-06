@@ -1,0 +1,13 @@
+{
+  "name": "sus-demo-site",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Fictional phishing TEST TARGET for a QR scanner demo. Fictional brand only. Do not deploy with a real brand.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}

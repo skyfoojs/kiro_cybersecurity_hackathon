@@ -1,0 +1,54 @@
+# Build the sandbox image natively on amd64 and push it to Vercel Container Registry.
+# Avoids slow emulated builds and big uploads from a Mac / venue Wi-Fi.
+#
+# Repository settings needed:
+#   secret   VERCEL_TOKEN     Vercel access token with access to the team (Account → Tokens)
+#   variable VERCEL_TEAM_ID   team_… (docker login username)
+#   variable VCR_TEAM_SLUG    team slug as it appears in vcr.vercel.com/<team-slug>/<project>/…
+#   variable VCR_PROJECT      Vercel project name (kiro-cybersecurity-hackathon)
+# The first `vercel vcr tag inspect safeqr-sandbox <tag>` output shows the exact reference.
+name: sandbox-image
+
+on:
+  push:
+    branches: [main]
+    paths: ['sandbox/**', '.github/workflows/sandbox-image.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sandbox-image
+  cancel-in-progress: false
+
+jobs:
+  push:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: vcr.vercel.com/${{ vars.VCR_TEAM_SLUG }}/${{ vars.VCR_PROJECT }}/safeqr-sandbox
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Log in to Vercel Container Registry
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+        run: printf '%s' "$VERCEL_TOKEN" | docker login vcr.vercel.com --username "$VERCEL_TEAM_ID" --password-stdin
+
+      - name: Build and push (linux/amd64, zstd)
+        run: |
+          TAG="$(git rev-parse --short HEAD)"
+          docker buildx build ./sandbox \
+            --platform linux/amd64 \
+            --output "type=image,\"name=${IMAGE}:${TAG},${IMAGE}:latest\",push=true,oci-mediatypes=true,compression=zstd,compression-level=3,force-compression=true"
+          {
+            echo "### Sandbox image pushed"
+            echo ""
+            echo "SANDBOX_IMAGE=safeqr-sandbox:${TAG}"
+            echo ""
+            echo "Wait for **Ready** in the project's Container Registry tab before using it."
+          } >> "$GITHUB_STEP_SUMMARY"

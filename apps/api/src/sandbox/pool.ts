@@ -1,65 +1,73 @@
-import Docker from 'dockerode';
+import { Sandbox, type NetworkPolicy } from '@vercel/sandbox';
+import { BLOCKED_IPV4_RANGES } from '@safe-qr/shared';
+import { env } from '../env';
 
-export const SANDBOX_IMAGE = 'safeqr-sandbox:latest';
-export const SANDBOX_NETWORK = 'sandbox-net';
-export const SANDBOX_HARD_KILL_MS = 60_000;
-
-/**
- * Flip to true once sandbox/browser-server.ts + stream.ts are implemented.
- * Until then the pipeline always falls back to quick mode with a notice.
- */
-const SANDBOX_IMPLEMENTED = false;
-
-const docker = new Docker(); // default socket. Only the API process talks to Docker.
+/** The browser gets 60s; the VM gets a little more so we can collect results and stop it ourselves. */
+export const SANDBOX_COMMAND_TIMEOUT_MS = 60_000;
+const SANDBOX_VM_TIMEOUT_MS = 90_000;
 
 /**
- * Hard-coded hardened options (HANDOFF §7.3). Nothing here comes from user input.
- * No Env secrets, no Binds, and never docker.sock.
+ * Public IPv4 internet only. Broad `subnets.allow` is needed because plain-HTTP sites can't be
+ * matched by domain; `subnets.deny` always wins over allow rules (Vercel Sandbox firewall).
+ * Vercel's API accepts IPv4 CIDRs only (it rejects "::/0" and "fc00::/7"), and a user-defined
+ * policy denies everything not allowed, so ALL IPv6 egress is blocked. The in-VM route guard
+ * still checks the IPv6 ranges as a second layer.
  */
-export function hardenedContainerOptions(): Docker.ContainerCreateOptions {
-  return {
-    Image: SANDBOX_IMAGE,
-    User: 'pwuser',
-    Env: [],
-    Labels: { 'safeqr.sandbox': '1' },
-    HostConfig: {
-      AutoRemove: true,
-      ReadonlyRootfs: true,
-      Tmpfs: { '/tmp': 'rw,nosuid,nodev,size=256m' },
-      CapDrop: ['ALL'],
-      SecurityOpt: ['no-new-privileges'],
-      Memory: 1024 * 1024 * 1024,
-      NanoCpus: 1_000_000_000,
-      PidsLimit: 200,
-      NetworkMode: SANDBOX_NETWORK,
-      Binds: [],
-      Privileged: false,
-    },
-  };
-}
+export const SANDBOX_NETWORK_POLICY: NetworkPolicy = {
+  subnets: {
+    allow: ['0.0.0.0/0'],
+    deny: [...BLOCKED_IPV4_RANGES],
+  },
+};
 
-let cached: { at: number; value: boolean } | null = null;
+type Credentials = { token: string; teamId: string; projectId: string };
 
-/** True only if the sandbox is implemented and the image exists. Cached for 10s. */
-export async function isAvailable(): Promise<boolean> {
-  if (!SANDBOX_IMPLEMENTED) return false;
-  if (cached && Date.now() - cached.at < 10_000) return cached.value;
-  let value = false;
-  try {
-    await docker.getImage(SANDBOX_IMAGE).inspect();
-    value = true;
-  } catch {
-    value = false;
+function accessTokenCredentials(): Credentials | null {
+  if (env.VERCEL_TOKEN && env.VERCEL_TEAM_ID && env.VERCEL_PROJECT_ID) {
+    return { token: env.VERCEL_TOKEN, teamId: env.VERCEL_TEAM_ID, projectId: env.VERCEL_PROJECT_ID };
   }
-  cached = { at: Date.now(), value };
-  return value;
+  return null;
+}
+
+/** Deep scan is possible when an image is configured and the API has Vercel credentials (the SDK reads VERCEL_OIDC_TOKEN itself). */
+export async function isAvailable(): Promise<boolean> {
+  return Boolean(env.SANDBOX_IMAGE) && (Boolean(env.VERCEL_OIDC_TOKEN) || accessTokenCredentials() !== null);
 }
 
 /**
- * TODO (2:00–3:30): create a container with hardenedContainerOptions(), start it,
- * connect to its CDP/browser-server endpoint, and kill it after SANDBOX_HARD_KILL_MS.
- * Pre-warm a pool of 2–3 once this works.
+ * One throwaway microVM per scan. Every option is hard-coded; nothing comes from user input.
+ * - persistent: false → the filesystem is discarded on stop (no snapshot survives the scan)
+ * - no env, no ports, no drives, no Vercel-managed credentials → nothing to steal, nothing exposed
+ * - firewall: public internet only
  */
-export async function acquireSandbox(): Promise<never> {
-  throw new Error('Sandbox not implemented');
+export async function createSandbox(signal: AbortSignal): Promise<Sandbox> {
+  const creds = accessTokenCredentials();
+  if (!env.SANDBOX_IMAGE) throw new Error('SANDBOX_IMAGE is not set');
+  return Sandbox.create({
+    image: env.SANDBOX_IMAGE,
+    persistent: false,
+    timeout: SANDBOX_VM_TIMEOUT_MS,
+    resources: { vcpus: 1 },
+    networkPolicy: SANDBOX_NETWORK_POLICY,
+    ports: [],
+    env: {},
+    tags: { app: 'safeqr' },
+    ...(env.SANDBOX_REGION ? { region: env.SANDBOX_REGION } : {}),
+    ...(creds ?? {}),
+    signal,
+  });
+}
+
+/** Best effort: stop discards the VM and (non-persistent) its filesystem. Never throws. */
+export async function destroySandbox(sandbox: Sandbox): Promise<void> {
+  try {
+    await sandbox.stop();
+  } catch (err) {
+    console.error('[sandbox] stop failed:', (err as Error).message);
+  }
+  try {
+    await sandbox.delete();
+  } catch {
+    // already gone
+  }
 }

@@ -8,6 +8,16 @@ export const MAX_URL_LENGTH = 2048;
 export const VIEWPORT = { width: 390, height: 844 } as const;
 export const SETTINGS_STORAGE_KEY = 'safeqr:settings';
 
+/** Size caps for sandbox output. Oversized lines are dropped by the API, never buffered. */
+export const SANDBOX_LIMITS = {
+  /** Base64 chars per live frame (~200 KB). */
+  frameChars: 200_000,
+  /** Serialized `facts` line (~100 KB). */
+  factsChars: 100_000,
+  /** Base64 chars for the LLM screenshot. */
+  screenshotChars: 400_000,
+} as const;
+
 // ---------------------------------------------------------------------------
 // Primitives
 // ---------------------------------------------------------------------------
@@ -182,6 +192,73 @@ export const PageFacts = z.object({
 export type PageFacts = z.infer<typeof PageFacts>;
 
 // ---------------------------------------------------------------------------
+// Blocked IP ranges (SSRF). One list for the API guard, the Vercel Sandbox
+// firewall policy and the route guard inside the sandbox.
+// ---------------------------------------------------------------------------
+
+export const BLOCKED_IPV4_RANGES: readonly string[] = [
+  '0.0.0.0/8',
+  '10.0.0.0/8',
+  '100.64.0.0/10', // CGNAT
+  '127.0.0.0/8', // loopback
+  '169.254.0.0/16', // link-local + cloud metadata (169.254.169.254)
+  '172.16.0.0/12',
+  '192.0.0.0/24',
+  '192.0.2.0/24',
+  '192.88.99.0/24',
+  '192.168.0.0/16',
+  '198.18.0.0/15',
+  '198.51.100.0/24',
+  '203.0.113.0/24',
+  '224.0.0.0/4', // multicast
+  '240.0.0.0/4', // reserved + broadcast
+];
+
+export const BLOCKED_IPV6_RANGES: readonly string[] = [
+  '::/128', // unspecified
+  '::1/128', // loopback
+  '64:ff9b::/96', // NAT64 (may embed private v4)
+  '64:ff9b:1::/48',
+  '100::/64', // discard
+  '2001:db8::/32', // documentation
+  '2002::/16', // 6to4 (may embed private v4)
+  'fc00::/7', // unique local (incl. fd00:ec2::254 metadata)
+  'fe80::/10', // link-local
+  'ff00::/8', // multicast
+];
+
+// ---------------------------------------------------------------------------
+// API ↔ sandbox protocol (JSON lines over the sandbox command's stdin/stdout)
+// ---------------------------------------------------------------------------
+
+/** API → sandbox (stdin). The API is trusted; the sandbox still checks the URL scheme. */
+export const SandboxCommand = z.discriminatedUnion('type', [
+  z
+    .object({
+      type: z.literal('start'),
+      url: HttpUrl,
+      blockedRanges: z.object({ v4: z.array(z.string()), v6: z.array(z.string()) }).strict(),
+    })
+    .strict(),
+]);
+export type SandboxCommand = z.infer<typeof SandboxCommand>;
+
+const Base64Jpeg = z.string().max(3_000_000).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+
+
+const FrameData = z.string().max(SANDBOX_LIMITS.frameChars).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+
+/** Sandbox → API (stdout). The sandbox is untrusted: the API validates every line. */
+export const SandboxEvent = z.discriminatedUnion('type', [
+  /** `ts`: capture time (ms since epoch, sandbox clock), used to measure latency. */
+  z.object({ type: z.literal('frame'), data: FrameData, ts: z.number().optional() }),
+  z.object({ type: z.literal('screenshot'), data: Base64Jpeg.max(SANDBOX_LIMITS.screenshotChars) }),
+  z.object({ type: z.literal('facts'), facts: PageFacts }),
+  z.object({ type: z.literal('error'), message: z.string().max(500) }),
+]);
+export type SandboxEvent = z.infer<typeof SandboxEvent>;
+
+// ---------------------------------------------------------------------------
 // WebSocket
 // ---------------------------------------------------------------------------
 
@@ -191,7 +268,7 @@ export const WsEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('source'), result: SourceResult }),
   z.object({
     type: z.literal('frame'),
-    data: z.string().max(3_000_000).regex(/^[A-Za-z0-9+/]+={0,2}$/),
+    data: z.string().max(SANDBOX_LIMITS.frameChars).regex(/^[A-Za-z0-9+/]+={0,2}$/),
   }),
   z.object({ type: z.literal('thought'), text: z.string().max(500) }),
   z.object({ type: z.literal('notice'), text: z.string().max(500) }),

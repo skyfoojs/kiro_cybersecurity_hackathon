@@ -4,18 +4,27 @@
   "version": "0.1.0",
   "workspaces": [
     "apps/*",
-    "packages/*"
+    "packages/*",
+    "sandbox"
   ],
   "scripts": {
     "dev": "concurrently -n web,api -c cyan,magenta \"npm:dev:web\" \"npm:dev:api\"",
     "dev:web": "npm run dev -w @safe-qr/web",
     "dev:api": "npm run dev -w @safe-qr/api",
     "demo": "npm --prefix demo/sus-demo-site start",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "sandbox:build": "docker build -t safeqr-sandbox:latest sandbox"
+    "typecheck": "npm run typecheck --workspaces --if-present && tsc -p scripts/tsconfig.json",
+    "sandbox:build": "docker buildx build --platform linux/amd64 -t safeqr-sandbox:local --load ./sandbox",
+    "sandbox:push": "node scripts/sandbox-push.mts",
+    "sandbox:test": "tsx scripts/test-sandbox.ts",
+    "sandbox:smoke": "tsx --env-file-if-exists=.env --env-file-if-exists=.env.local scripts/sandbox-smoke.ts"
   },
   "devDependencies": {
     "concurrently": "^10.1.0",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "tsx": "^4.23.15",
+    "@types/node": "^24.0.0"
+  },
+  "overrides": {
+    "zod": "^4.6.7"
   }
 }

@@ -9,7 +9,7 @@ import { runPipeline } from './pipeline';
 import { isAvailable as sandboxAvailable } from './sandbox/pool';
 import { createMessageLimiter, scanRateLimit } from './security/rateLimit';
 import { activeSessionCount, claimSession, createSession, endSession, type Session } from './security/sessions';
-import { assertPublicUrl } from './security/ssrf';
+import { assertPublicUrl, isDemoAllowed } from './security/ssrf';
 
 const app = express();
 app.disable('x-powered-by');
@@ -45,8 +45,9 @@ app.post('/scan', scanRateLimit, async (req: Request, res: Response) => {
     return;
   }
   const url = new URL(parsed.data.url);
-  // The server decides: deep scan only if the sandbox is up.
-  const deepScan = parsed.data.deepScan && (await sandboxAvailable());
+  // The server decides: deep scan only if the sandbox is up, and never for dev-only demo hosts
+  // (a cloud sandbox can't reach localhost, so it would only fail).
+  const deepScan = parsed.data.deepScan && !isDemoAllowed(url) && (await sandboxAvailable());
 
   const cached = getCached(cacheKey(url, deepScan));
   if (cached) {

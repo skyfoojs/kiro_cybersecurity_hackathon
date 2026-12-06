@@ -7,7 +7,13 @@ import { buildUserText, SYSTEM_PROMPT, TOOL_NAME } from './prompt';
 
 const LLM_TIMEOUT_MS = 20_000;
 
-const client = env.ANTHROPIC_API_KEY ? new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, maxRetries: 0 }) : null;
+const client = env.ANTHROPIC_API_KEY
+  ? new Anthropic({
+      apiKey: env.ANTHROPIC_API_KEY,
+      ...(env.ANTHROPIC_BASE_URL ? { baseURL: env.ANTHROPIC_BASE_URL } : {}),
+      maxRetries: 0,
+    })
+  : null;
 
 export function isLlmConfigured(): boolean {
   return client !== null;

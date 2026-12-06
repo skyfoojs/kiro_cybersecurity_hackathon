@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bank Kenari | Personal Banking</title>
+<style>
+  :root { --brand:#0e7c66; }
+  body { margin:0; font-family: system-ui, sans-serif; background:#f4f7f6; color:#1d2b28; }
+  header { background:var(--brand); color:#fff; padding:1rem 1.25rem; display:flex; align-items:center; gap:.6rem; }
+  .logo { width:34px; height:34px; border-radius:50%; background:#ffd23f; display:grid; place-items:center; font-weight:800; color:var(--brand); }
+  main { max-width:420px; margin:2rem auto; padding:0 1rem; }
+  .card { background:#fff; border-radius:14px; padding:1.5rem; box-shadow:0 2px 10px rgba(0,0,0,.06); }
+  label { display:block; font-size:.85rem; margin:.9rem 0 .3rem; }
+  input { width:100%; box-sizing:border-box; padding:.7rem; border:1px solid #cfd8d5; border-radius:8px; font-size:1rem; }
+  button { width:100%; margin-top:1.2rem; padding:.8rem; border:0; border-radius:8px; background:var(--brand); color:#fff; font-size:1rem; }
+  .note { font-size:.8rem; color:#5b6b67; margin-top:1rem; }
+  footer { text-align:center; font-size:.75rem; color:#7b8a86; margin:2rem 0; }
+</style>
+</head>
+<body>
+<header><div class="logo">K</div><strong>Bank Kenari</strong></header>
+<main>
+  <div class="card">
+    <h2 style="margin-top:0">Log in</h2>
+    <form onsubmit="event.preventDefault();alert('Demo only')">
+      <label>Username</label><input autocomplete="username">
+      <label>Password</label><input type="password" autocomplete="current-password">
+      <button>Next</button>
+    </form>
+    <p class="note">🔒 Bank Kenari will never ask for your TAC/OTP via SMS links or QR codes.</p>
+  </div>
+</main>
+<footer>Training demo · Bank Kenari is a fictional bank</footer>
+</body>
+</html>

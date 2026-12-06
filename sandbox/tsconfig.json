@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"],
+    // Runs with plain `node browser-server.ts` (type stripping): only erasable TS syntax,
+    // and type-only imports must say `import type`.
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true
+  },
+  "include": ["browser-server.ts"]
+}

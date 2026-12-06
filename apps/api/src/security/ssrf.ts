@@ -1,6 +1,7 @@
 import dns from 'node:dns';
 import net from 'node:net';
 import type { LookupFunction } from 'node:net';
+import { BLOCKED_IPV4_RANGES, BLOCKED_IPV6_RANGES } from '@safe-qr/shared';
 import { env } from '../env';
 import { hostMatchesAny } from '../hosts';
 
@@ -12,40 +13,13 @@ export class SsrfError extends Error {
 }
 
 const blocked = new net.BlockList();
-// IPv4
-for (const [addr, prefix] of [
-  ['0.0.0.0', 8],
-  ['10.0.0.0', 8],
-  ['100.64.0.0', 10], // CGNAT
-  ['127.0.0.0', 8], // loopback
-  ['169.254.0.0', 16], // link-local + cloud metadata (169.254.169.254)
-  ['172.16.0.0', 12],
-  ['192.0.0.0', 24],
-  ['192.0.2.0', 24],
-  ['192.88.99.0', 24],
-  ['192.168.0.0', 16],
-  ['198.18.0.0', 15],
-  ['198.51.100.0', 24],
-  ['203.0.113.0', 24],
-  ['224.0.0.0', 4], // multicast
-  ['240.0.0.0', 4], // reserved + broadcast
-] as const) {
-  blocked.addSubnet(addr, prefix, 'ipv4');
+for (const cidr of BLOCKED_IPV4_RANGES) {
+  const [addr, prefix] = cidr.split('/');
+  blocked.addSubnet(addr!, Number(prefix), 'ipv4');
 }
-// IPv6
-for (const [addr, prefix] of [
-  ['::', 128], // unspecified
-  ['::1', 128], // loopback
-  ['64:ff9b::', 96], // NAT64 (may embed private v4)
-  ['64:ff9b:1::', 48],
-  ['100::', 64], // discard
-  ['2001:db8::', 32], // documentation
-  ['2002::', 16], // 6to4 (may embed private v4)
-  ['fc00::', 7], // unique local (incl. fd00:ec2::254 metadata)
-  ['fe80::', 10], // link-local
-  ['ff00::', 8], // multicast
-] as const) {
-  blocked.addSubnet(addr, prefix, 'ipv6');
+for (const cidr of BLOCKED_IPV6_RANGES) {
+  const [addr, prefix] = cidr.split('/');
+  blocked.addSubnet(addr!, Number(prefix), 'ipv6');
 }
 
 /** True if the IP is private, loopback, link-local, metadata or otherwise non-public. */

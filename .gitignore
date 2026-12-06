@@ -18,3 +18,6 @@ recordings/
 
 .DS_Store
 npm-debug.log*
+
+# Vercel CLI (`vercel env pull` writes .env.local, covered above)
+.vercel/
