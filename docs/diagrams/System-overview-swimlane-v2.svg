@@ -10,7 +10,7 @@
  <marker id="arr_grey" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#444"/></marker>
 </defs>
 <rect width="2300" height="2140" fill="white"/>
-<text x="1150.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222">Safe QR Scanner: how the whole system works</text>
+<text x="1150.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222">QRSper: how the whole system works</text>
 <text x="1150.0" y="58" font-size="14" text-anchor="middle" font-weight="normal" fill="#555">Rules decide what can be checked exactly. Two AI agents add what rules can't see. Code sets the verdict.</text>
 <rect x="20" y="80" width="360" height="2040" fill="#EAF3FB" stroke="#2E75B6" stroke-width="1.5"/>
 <rect x="20" y="80" width="360" height="54" fill="#2E75B6"/>

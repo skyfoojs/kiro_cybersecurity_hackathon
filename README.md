@@ -1,4 +1,4 @@
-# SafeQR: scan first, open later
+# QRSper: scan first, open later
 
 A web app that scans QR codes **without opening them**. It decodes the code in the browser, checks the URL with rules, threat-intel feeds and an optional AI sandbox, and shows the page inside a sandboxed screen in the app, so your phone never touches the site.
 

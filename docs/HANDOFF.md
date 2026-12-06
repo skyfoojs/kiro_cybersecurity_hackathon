@@ -1,4 +1,4 @@
-# HANDOFF: SafeQR ("scan first, open later")
+# HANDOFF: QRSper ("scan first, open later")
 
 > 7-hour cybersecurity hackathon project. This doc is the single source of truth for the team: what we're building, how the pieces fit together, and what to build in which order.
 > **No database.** All configuration (rules, brands, blocklist, scoring) lives in **JSON files**. Runtime state is in memory. User settings are in **localStorage**.
@@ -31,7 +31,7 @@ The web app is **always rendered as a mobile app**. On a laptop or projector it 
 ```
 ┌──────────────────────────── laptop screen ────────────────────────────┐
 │░░░░░░░░░░░░░░░░░│                                │░░░░░░░░░░░░░░░░░░░│
-│░░ side bar ░░░░░│        SafeQR app shell        │░░░░ side bar ░░░░░│
+│░░ side bar ░░░░░│        QRSper app shell        │░░░░ side bar ░░░░░│
 │░░ (dark bg)  ░░░│   max-width 430px, full height │░░ (dark bg)  ░░░░░│
 │░░░░░░░░░░░░░░░░░│  header · content · bottom nav │░░░░░░░░░░░░░░░░░░░│
 └──────────────────────────────────────────────────────────────────────┘
@@ -39,11 +39,11 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
 ```
 
 - `AppShell` component wraps every page: `min-h-dvh` dark/branded background (the "bars"), with a centred column `w-full max-w-[430px] min-h-dvh` and a subtle shadow/border on desktop.
-- Inside the shell: a top app bar (logo + ⚙️ settings), scrollable content, and an optional bottom nav (Scan · History · Settings). The settings sheet slides up from the bottom, **inside the shell**.
+- Inside the shell: a ⚙️ settings button, scrollable content and a bottom action area (no tab bar, no history). The settings sheet slides up from the bottom, **inside the shell**.
 - **Everything is single-column and mobile-first.** No desktop side panels; on laptop the layout is identical to a phone.
 - The **sandbox view is a screen inside the app**, not a second phone bezel: a rounded card holding the `<canvas>` at a 390:844 aspect ratio, full shell width, with a "🔒 Sandboxed · {domain}" bar. The redirect map, event feed and verdict stack **below** it (or in a bottom sheet over it).
 - Use `100dvh` and `env(safe-area-inset-*)` padding, so it also looks right as a home-screen web app on a real phone.
-- Side bars stay plain (dark background + small SafeQR wordmark at most). Nothing interactive goes there.
+- Side bars stay plain (dark background + small QRSper wordmark at most). Nothing interactive goes there.
 
 ---
 
@@ -420,10 +420,10 @@ safe-qr/
 │   └── archive/NEXTJS_SETUP_PROMPT.md  # the one-off scaffold prompt (historical)
 ├── apps/
 │   ├── web/                          # Next.js frontend
-│   │   ├── app/                      # layout.tsx, page.tsx, history/
+│   │   ├── app/                      # layout.tsx, page.tsx
 │   │   ├── components/               # AppShell, BottomNav, Scanner, ScanView, SandboxScreen, VerdictCard, RedirectMap, EventFeed, SettingsSheet, Toggle
 │   │   ├── hooks/                    # useScanStream, useSettings
-│   │   └── lib/                      # api, history, i18n, qr, settings
+│   │   └── lib/                      # api, i18n, qr, settings
 │   └── api/
 │       ├── config/                   # rules.json, brands.json, blocklist.json, scoring.json, local-feed.json
 │       ├── data/                     # feeds/*.json (generated), scans.jsonl (optional). Gitignored
@@ -567,7 +567,7 @@ Web: `NEXT_PUBLIC_WS_URL` only (no secrets; default `ws://localhost:4000`).
 | Validator (non-Claude reviewer) | Done and tested with a fake endpoint. Needs `VALIDATOR_API_KEY` |
 | Sandbox (Vercel Sandbox microVM, browser collecting `PageFacts`, CDP screencast, `SandboxActions`) | Done (§7.3). Needs Vercel credentials + `SANDBOX_IMAGE`; otherwise scans run as quick checks |
 | Re-run R2 once if the page changed | Not done. Possible now: collect facts again after the agent loop if it scrolled |
-| Web app | Present in `apps/web` (shell, scanner, verdict card, settings, history). Not covered by this status |
+| Web app | Present in `apps/web` (shell, scanner, verdict card, settings). Not covered by this status |
 | Tests | 44 `node:test` cases in `apps/api/test`. `tsc` does not typecheck them (`include` is `src` only). Sandbox: `npm run sandbox:test` (local image) and `sandbox:smoke` (real Vercel). CI only builds the sandbox image |
 
 **Known mismatches to fix after the merge**

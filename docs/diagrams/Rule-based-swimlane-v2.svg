@@ -10,7 +10,7 @@
  <marker id="arr_pink" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#C2185B"/></marker>
 </defs>
 <rect width="1970" height="2270" fill="white"/>
-<text x="985.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222" >Safe QR Scanner: rule-based checking and threat-feed lookup</text>
+<text x="985.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222" >QRSper: rule-based checking and threat-feed lookup</text>
 <text x="985.0" y="58" font-size="14" text-anchor="middle" font-weight="normal" fill="#555" >Fast, deterministic checks in code. Page text can never change a rule result.</text>
 <rect x="20" y="80" width="380" height="2170" fill="#F3EFF8" stroke="#7030A0" stroke-width="1.5"/>
 <rect x="20" y="80" width="380" height="54" fill="#7030A0"/>

@@ -1,4 +1,4 @@
-// Three FeedMe-style test sites for the Safe QR scanner. All three render the IDENTICAL menu UI
+// Three FeedMe-style test sites for the QRSper scanner. All three render the IDENTICAL menu UI
 // (modelled on the real FeedMe outlet page) so they are indistinguishable at a glance.
 //   :5101  legit      -> SAFE
 //   :5102  phish-rules -> caught by R rules + local blocklist (S): raw IP, redirects, password/TAC/card form,

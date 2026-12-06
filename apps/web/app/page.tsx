@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { ScanIcon } from '@/components/icons';
 import { Scanner } from '@/components/Scanner';
+import { SecondaryButton, Screen } from '@/components/Screen';
 import { LiveScanView } from '@/components/ScanView';
 import { useSettings } from '@/hooks/useSettings';
 import { strings } from '@/lib/i18n';
@@ -10,7 +12,7 @@ import { classifyQr, type NonUrlReason } from '@/lib/qr';
 type Phase =
   | { name: 'scan' }
   | { name: 'warn'; reason: NonUrlReason; raw: string }
-  /** `id` remounts the view (= a new socket) for every scan, even of the same URL. */
+  /** `id` remounts the view (= a new socket, a new scan) every time, even for the same URL. */
   | { name: 'live'; id: number; url: string; deepScan: boolean };
 
 let nextScanId = 1;
@@ -27,50 +29,37 @@ export default function HomePage() {
       return;
     }
     // Deep Scan is read from settings when the scan starts; the server may still force a quick check.
+    // The scan itself starts over one WebSocket inside LiveScanView (cached results and refusals arrive there too).
     setPhase({ name: 'live', id: nextScanId++, url: qr.url, deepScan: settings.deepScan });
   };
 
   const reset = () => setPhase({ name: 'scan' });
 
   const againButton = (
-    <button
-      type="button"
-      onClick={reset}
-      className="w-full rounded-2xl border border-white/10 bg-slate-900 py-3 font-medium hover:bg-slate-800"
-    >
+    <SecondaryButton onClick={reset}>
+      <ScanIcon />
       {t.scanAnother}
-    </button>
+    </SecondaryButton>
   );
 
   switch (phase.name) {
     case 'scan':
-      return (
-        <div className="space-y-4">
-          <p className="text-sm text-slate-400">{t.tagline}</p>
-          <Scanner lang={settings.language} onResult={onResult} />
-        </div>
-      );
+      return <Scanner lang={settings.language} onResult={onResult} />;
     case 'warn':
       return (
-        <div className="space-y-4">
-          <section className="rounded-3xl border border-amber-500/40 bg-amber-500/10 p-5">
-            <h2 className="text-lg font-bold">⚠️ {t.warnTitle}</h2>
-            <p className="mt-2 text-sm">{t.nonUrl[phase.reason]}</p>
-            <p className="mt-3 text-sm text-slate-400">{t.warnBody}</p>
-            {/* Plain text only. Never turned into a link. */}
-            <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-slate-950 p-3 text-xs text-slate-300">
-              {phase.raw.slice(0, 1000)}
-            </pre>
+        <Screen actions={againButton}>
+          <section className="rounded-2xl bg-warn-bg px-4 py-4 text-warn">
+            <h1 className="font-heading text-[28px] leading-tight">{t.warnTitle}</h1>
+            <p className="mt-2 text-sm font-semibold">{t.nonUrl[phase.reason]}</p>
           </section>
-          {againButton}
-        </div>
+          <p className="mt-4 text-sm text-muted">{t.warnBody}</p>
+          {/* Plain text only. Never turned into a link. */}
+          <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded-xl border border-line bg-card p-3 text-xs text-ink">
+            {phase.raw.slice(0, 1000)}
+          </pre>
+        </Screen>
       );
     case 'live':
-      return (
-        <div className="space-y-4">
-          <LiveScanView key={phase.id} url={phase.url} deepScan={phase.deepScan} settings={settings} />
-          {againButton}
-        </div>
-      );
+      return <LiveScanView key={phase.id} url={phase.url} deepScan={phase.deepScan} settings={settings} onReset={reset} />;
   }
 }
