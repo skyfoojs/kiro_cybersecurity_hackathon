@@ -1,6 +1,6 @@
 # CLAUDE.md: SafeQR
 
-You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans QR codes **without opening them**, checks the URL (rules + threat-intel + an optional AI sandbox) and shows the page inside a **sandboxed screen in the app** so the user's device never touches it. Full spec: `HANDOFF.md`. Read it before large changes.
+You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans QR codes **without opening them**, checks the URL (rules + threat-intel + an optional AI sandbox) and shows the page inside a **sandboxed screen in the app** so the user's device never touches it. Full spec: `docs/HANDOFF.md` (status in §18). Setup: `README.md`. Diagrams: `docs/diagrams/`. Read the spec before large changes.
 
 ## Repo map
 - `apps/web`: Next.js (App Router) + Tailwind. A **mobile app UI** (phone-width shell, bars on both sides on desktop), QR decode, settings (localStorage), sandbox screen (canvas), verdict UI.
@@ -8,13 +8,16 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 - `apps/api/config/*.json`: **all rules, brands, blocklist and scoring config.** No database.
 - `packages/shared`: zod schemas + TS types for every HTTP/WS contract and for settings. **Change contracts here first**, then update both apps.
 - `sandbox/`: Playwright browser container image.
-- `demo/sus-demo-site`: fictional "Bank Kenari" phishing test target (ports 5001/5002).
+- `demo/feedme-test-sites`: fictional FeedMe-style test sites: legit (`:5101`), rule-caught phish (`:5102`), LLM-only phish (`:5103`).
+- `docs/`: spec, feed roadmap, diagrams. Update `docs/HANDOFF.md` when behaviour changes.
 
 ## Commands
 - `npm install`: install all workspaces
 - `npm run dev`: web (:3000) + api (:4000)
 - `npm run demo`: demo phishing site
 - `npm run typecheck`: must pass before you say you're done
+- `npm run test -w @safe-qr/api`: the API tests (`node:test`). Run them too; `tsc` does not typecheck `apps/api/test`
+- `npm run feeds:sync -w @safe-qr/api` / `feeds:status`: download and inspect the threat feeds
 - `npm run sandbox:build`: build the sandbox image
 
 ## Conventions
@@ -30,7 +33,7 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 - Keep files small and boring. This is a hackathon: prefer working over clever.
 
 ## 🔒 Security invariants: NEVER break these
-1. **The LLM never decides safety.** It only returns the `LlmExtract` fact schema. It never outputs a risk level, and its signals can only ADD points in scoring.
+1. **The LLM never decides safety.** It only returns the `LlmExtract` fact schema. It never outputs a risk level, and its signals can only ADD points in scoring. The validator (a second, non-Claude model) can only REDUCE the points of Claude's own facts, never rule or feed points.
 2. **Fail closed.** Timeout, error or invalid output → "unknown"/"suspicious", never "clean"/"safe".
 3. **Unknown ≠ safe.** Missing data never lowers a score. Deep Scan off → verdict mode is `"quick"` and labelled as such.
 4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open for real" button on a **safe** verdict.
@@ -45,10 +48,10 @@ You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans 
 If a task seems to need breaking one of these, stop and ask.
 
 ## Pipeline (api)
-`POST /scan` → validate → cache check → create session → run **R1 ∥ S** (always) and, if `deepScan`, **sandbox → R2 page facts → LLM extract** → `scoring.ts` (from `scoring.json`) → `verdict` event. Stream every intermediate result over WS as it arrives.
+`POST /scan` → validate → cache check → create session → **redirect walk + gate** (R-SCHEME / R-PRIV, SSRF at every hop; a hit = blocked, stop) → run **R1 ∥ S** (always) and, if `deepScan`, **sandbox → R2 page facts → Claude extract → validator review** → `scoring.ts` (from `scoring.json`) → `verdict` event. Stream every intermediate result over WS as it arrives.
 
 ## Testing
-- Use `demo/sus-demo-site`. Expected: QR entry `http://localhost:5002/s/kenari-parking` → 4 hops → 🚨 phishing (deep) and at least ⚠️ (quick, thanks to `blocklist.json`). `http://localhost:5001` → ✅.
+- Use `demo/feedme-test-sites` (set `DEMO_ALLOW_HOSTS`, see the README). Expected: `:5101` → ✅; `:5102` (raw IP, `/go/claim`) → caught by rules and the blocklist, at least ⚠️ in quick mode; `:5103` → passes every rule, only Claude's facts catch it (deep scan only).
 - When you add a rule, add a case for it to the demo site, or note in the PR which sample triggers it.
 - Never test against real third-party phishing sites or real brands.
 

@@ -3,6 +3,8 @@ import { config } from '../config';
 import { hostMatchesAny, tryParseUrl } from '../hosts';
 
 export const name = 'blocklist';
+/** In-memory, offline: cheap enough to run on every hop. */
+export const local = true;
 
 /** Our own list (config/blocklist.json). Instant and works offline. */
 export async function checkUrl(url: string): Promise<SourceResult> {

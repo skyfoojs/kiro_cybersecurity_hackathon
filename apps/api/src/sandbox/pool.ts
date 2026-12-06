@@ -1,4 +1,6 @@
 import Docker from 'dockerode';
+import type { PageFacts } from '@safe-qr/shared';
+import type { SandboxActions } from '../llm/actions';
 
 export const SANDBOX_IMAGE = 'safeqr-sandbox:latest';
 export const SANDBOX_NETWORK = 'sandbox-net';
@@ -55,11 +57,20 @@ export async function isAvailable(): Promise<boolean> {
   return value;
 }
 
+/** What one sandbox run hands back. `facts` is untrusted: the pipeline validates it with parsePageFacts(). */
+export type SandboxRun = {
+  facts: unknown;
+  screenshotJpegBase64?: string;
+  /** Read-only actions for Claude's optional agent loop. Absent = Claude gets one look, no clicking around. */
+  actions?: SandboxActions;
+};
+export type { PageFacts };
+
 /**
  * TODO (2:00–3:30): create a container with hardenedContainerOptions(), start it,
- * connect to its CDP/browser-server endpoint, and kill it after SANDBOX_HARD_KILL_MS.
- * Pre-warm a pool of 2–3 once this works.
+ * connect to its CDP/browser-server endpoint (stream frames via onFrame), collect PageFacts,
+ * and kill it after SANDBOX_HARD_KILL_MS. Pre-warm a pool of 2–3 once this works.
  */
-export async function acquireSandbox(): Promise<never> {
+export async function runSandbox(_url: string, _onFrame: (jpegBase64: string) => void, _signal: AbortSignal): Promise<SandboxRun> {
   throw new Error('Sandbox not implemented');
 }

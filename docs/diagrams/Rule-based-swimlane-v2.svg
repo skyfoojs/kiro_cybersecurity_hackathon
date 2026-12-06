@@ -1,0 +1,234 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1970" height="2270" viewBox="0 0 1970 2270" font-family="DejaVu Sans">
+<defs>
+ <marker id="arr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#444"/></marker>
+ <marker id="arr_red" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#C00000"/></marker>
+ <marker id="arr_blue" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#2E75B6"/></marker>
+ <marker id="arr_green" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#548235"/></marker>
+ <marker id="arr_orange" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#C55A11"/></marker>
+ <marker id="arr_purple" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#7030A0"/></marker>
+ <marker id="arr_gold" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#B7791F"/></marker>
+ <marker id="arr_pink" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 z" fill="#C2185B"/></marker>
+</defs>
+<rect width="1970" height="2270" fill="white"/>
+<text x="985.0" y="34" font-size="24" text-anchor="middle" font-weight="bold" fill="#222" >Safe QR Scanner: rule-based checking and threat-feed lookup</text>
+<text x="985.0" y="58" font-size="14" text-anchor="middle" font-weight="normal" fill="#555" >Fast, deterministic checks in code. Page text can never change a rule result.</text>
+<rect x="20" y="80" width="380" height="2170" fill="#F3EFF8" stroke="#7030A0" stroke-width="1.5"/>
+<rect x="20" y="80" width="380" height="54" fill="#7030A0"/>
+<text x="210.0" y="104" font-size="16" text-anchor="middle" font-weight="bold" fill="white" >Orchestrator</text>
+<text x="210.0" y="123" font-size="12" text-anchor="middle" font-weight="normal" fill="white" >input, hard stops, result</text>
+<rect x="400" y="80" width="540" height="2170" fill="#EAF3FB" stroke="#2E75B6" stroke-width="1.5"/>
+<rect x="400" y="80" width="540" height="54" fill="#2E75B6"/>
+<text x="670.0" y="104" font-size="16" text-anchor="middle" font-weight="bold" fill="white" >R1: pre-fetch rules</text>
+<text x="670.0" y="123" font-size="12" text-anchor="middle" font-weight="normal" fill="white" >URL and network only, no browser</text>
+<rect x="940" y="80" width="430" height="2170" fill="#E8F3E0" stroke="#548235" stroke-width="1.5"/>
+<rect x="940" y="80" width="430" height="54" fill="#548235"/>
+<text x="1155.0" y="104" font-size="16" text-anchor="middle" font-weight="bold" fill="white" >S: threat feeds</text>
+<text x="1155.0" y="123" font-size="12" text-anchor="middle" font-weight="normal" fill="white" >known-bad lists stored as local JSON</text>
+<rect x="1370" y="80" width="580" height="2170" fill="#FDF0E6" stroke="#C55A11" stroke-width="1.5"/>
+<rect x="1370" y="80" width="580" height="54" fill="#C55A11"/>
+<text x="1660.0" y="104" font-size="16" text-anchor="middle" font-weight="bold" fill="white" >Sandbox + R2: page rules</text>
+<text x="1660.0" y="123" font-size="12" text-anchor="middle" font-weight="normal" fill="white" >page checks, run in code</text>
+<ellipse cx="210" cy="200" rx="125.0" ry="33.0" fill="#DDEBF7" stroke="#2E75B6" stroke-width="1.5"/>
+<text x="210" y="195.775" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >URL from the QR</text>
+<text x="210" y="213.32500000000002" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >(and every redirect hop)</text>
+<polygon points="210,275.0 360.0,340 210,405.0 60.0,340" fill="#FFF2CC" stroke="#BF9000" stroke-width="1.5"/>
+<text x="210" y="327.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >R-SCHEME</text>
+<text x="210" y="344.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >http(s) only?</text>
+<text x="210" y="362.1" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >(no data:, javascript:)</text>
+<polygon points="210,445.0 360.0,510 210,575.0 60.0,510" fill="#FFF2CC" stroke="#BF9000" stroke-width="1.5"/>
+<text x="210" y="497.0" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >R-PRIV</text>
+<text x="210" y="514.55" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >DNS at every hop:</text>
+<text x="210" y="532.1" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >private / internal IP?</text>
+<rect x="85.0" y="655.0" width="250" height="70" rx="12" fill="#F8CBAD" stroke="#C00000" stroke-width="1.5"/>
+<text x="210" y="685.775" font-size="13" text-anchor="middle" font-weight="bold" fill="#7F0000" >BLOCKED</text>
+<text x="210" y="703.3249999999999" font-size="13" text-anchor="middle" font-weight="normal" fill="#7F0000" >stop here, no scan</text>
+<path d="M210,233 L210,275" fill="none" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-linejoin="round"/>
+<path d="M210,405 L210,445" fill="none" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-linejoin="round"/>
+<text x="222" y="430" font-size="12" text-anchor="start" font-weight="normal" fill="#333" stroke="white" stroke-width="4" paint-order="stroke">yes</text>
+<path d="M60,340 L40,340 L40,690 L85,690" fill="none" stroke="#C00000" stroke-width="1.6" marker-end="url(#arr_red)" stroke-linejoin="round"/>
+<text x="48" y="600" font-size="12" text-anchor="start" font-weight="normal" fill="#C00000" stroke="white" stroke-width="4" paint-order="stroke">no</text>
+<path d="M210,575 L210,655" fill="none" stroke="#C00000" stroke-width="1.6" marker-end="url(#arr_red)" stroke-linejoin="round"/>
+<text x="222" y="622" font-size="12" text-anchor="start" font-weight="normal" fill="#C00000" stroke="white" stroke-width="4" paint-order="stroke">yes (SSRF)</text>
+<path d="M360,510 L670,510 L670,563" fill="none" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-linejoin="round"/>
+<text x="380" y="498" font-size="12" text-anchor="start" font-weight="normal" fill="#333" stroke="white" stroke-width="4" paint-order="stroke">no (safe to check)</text>
+<path d="M670,510 L1155,510 L1155,563" fill="none" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-linejoin="round"/>
+<rect x="445" y="593" width="450" height="34" fill="#D6E6F5" stroke="#7F9FBF" stroke-width="1"/>
+<text x="670.0" y="615.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >Domain name checks</text>
+<rect x="445" y="627" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="627" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="648.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-IP  raw IP instead of a domain</text>
+<text x="852.5" y="648.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+2</text>
+<rect x="445" y="661" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="661" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="682.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-PUNY  punycode / lookalike characters</text>
+<text x="852.5" y="682.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+3</text>
+<rect x="445" y="695" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="695" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="716.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-LOOK  lookalike of a known brand</text>
+<text x="852.5" y="716.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+3</text>
+<rect x="445" y="729" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="729" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="750.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-TLD  high-abuse TLD (.top, .xyz, .click)</text>
+<text x="852.5" y="750.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+1</text>
+<rect x="445" y="763" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="763" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="784.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-AGE  domain registered under 30 days ago</text>
+<text x="852.5" y="784.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+2</text>
+<rect x="445" y="797" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="797" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="818.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-FREEHOST  free-hosting subdomain</text>
+<text x="852.5" y="818.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+1</text>
+<rect x="445" y="851" width="450" height="34" fill="#D6E6F5" stroke="#7F9FBF" stroke-width="1"/>
+<text x="670.0" y="873.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >Certificate and redirect checks</text>
+<rect x="445" y="885" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="885" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="906.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-TLS  no TLS / self-signed / cert under 7 days</text>
+<text x="852.5" y="906.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+1 to +2</text>
+<rect x="445" y="919" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="919" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="940.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-CERTMISMATCH  cert not valid for this host</text>
+<text x="852.5" y="940.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+2</text>
+<rect x="445" y="953" width="365" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<rect x="810" y="953" width="85" height="34" fill="white" stroke="#7F9FBF" stroke-width="1"/>
+<text x="453" y="974.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-HOPS  over 3 redirects, or a URL shortener</text>
+<text x="852.5" y="974.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+1 to +2</text>
+<rect x="425" y="565" width="490" height="442" rx="10" fill="none" stroke="#2E75B6" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="437" y="585" font-size="13" text-anchor="start" font-weight="bold" fill="#2E75B6" >R1: all checks run in parallel</text>
+<rect x="965" y="566" width="380" height="34" fill="#D5E8C8" stroke="#7FA66A" stroke-width="1"/>
+<text x="1155.0" y="588.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >Feed lookup: final URL + every hop</text>
+<rect x="965" y="600" width="210" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<rect x="1175" y="600" width="170" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<text x="973" y="621.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Exact URL match</text>
+<text x="1260.0" y="621.5" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >malicious</text>
+<rect x="965" y="634" width="210" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<rect x="1175" y="634" width="170" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<text x="973" y="655.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Host-only match</text>
+<text x="1260.0" y="655.5" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >suspicious</text>
+<rect x="965" y="668" width="210" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<rect x="1175" y="668" width="170" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<text x="973" y="689.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >No match, feed fresh</text>
+<text x="1260.0" y="689.5" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >clean (+0)</text>
+<rect x="965" y="702" width="210" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<rect x="1175" y="702" width="170" height="34" fill="white" stroke="#7FA66A" stroke-width="1"/>
+<text x="973" y="723.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Feed missing / stale</text>
+<text x="1260.0" y="723.5" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >unknown</text>
+<path d="M985.0,810.0 h118.99999999999999 l10,-10 h211.0 v90 h-340 z" transform="translate(0,10)" fill="#fff" stroke="#548235" stroke-width="1.5"/>
+<text x="1155" y="842.5" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >Local feed files (JSON, same shape)</text>
+<text x="1155" y="859.375" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >phishunt · openphish</text>
+<text x="1155" y="876.25" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >urlhaus (optional) · local.json</text>
+<rect x="985.0" y="945.0" width="340" height="60" rx="12" fill="#fff" stroke="#548235" stroke-width="1.5"/>
+<text x="1155" y="970.9375" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >Background sync job (startup + hourly)</text>
+<text x="1155" y="987.8125" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >downloads when due, validated, atomic write</text>
+<path d="M985.0,1063.0 a170.0,10 0 0 1 340,0 v64 a170.0,10 0 0 1 -340,0 z" fill="#fff" stroke="#548235" stroke-width="1.5"/>
+<path d="M985.0,1063.0 a170.0,10 0 0 0 340,0" fill="none" stroke="#548235" stroke-width="1.5"/>
+<text x="1155" y="1095.9375" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >Public feeds</text>
+<text x="1155" y="1112.8125" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >phishunt.io · OpenPhish · URLhaus</text>
+<path d="M1155,1053 L1155,1005" fill="none" stroke="#548235" stroke-width="1.6" marker-end="url(#arr_green)" stroke-linejoin="round"/>
+<text x="1165" y="1033" font-size="12" text-anchor="start" font-weight="normal" fill="#548235" stroke="white" stroke-width="4" paint-order="stroke">download</text>
+<path d="M1155,945 L1155,897" fill="none" stroke="#548235" stroke-width="1.6" marker-end="url(#arr_green)" stroke-linejoin="round"/>
+<text x="1165" y="925" font-size="12" text-anchor="start" font-weight="normal" fill="#548235" stroke="white" stroke-width="4" paint-order="stroke">save</text>
+<path d="M1155,810 L1155,739" fill="none" stroke="#548235" stroke-width="1.6" marker-end="url(#arr_green)" stroke-linejoin="round"/>
+<text x="1165" y="782" font-size="12" text-anchor="start" font-weight="normal" fill="#548235" stroke="white" stroke-width="4" paint-order="stroke">loaded into memory</text>
+<polygon points="1030,1215 1155,1165 1280,1215 1155,1265" fill="#FFF2CC" stroke="#BF9000" stroke-width="1.5"/>
+<text x="1155" y="1212" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >Deep Scan</text>
+<text x="1155" y="1229" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >on?</text>
+<path d="M1280,1215 L1460,1215" fill="none" stroke="#2E75B6" stroke-width="1.6" marker-end="url(#arr_blue)" stroke-linejoin="round"/>
+<text x="1292" y="1205" font-size="12" text-anchor="start" font-weight="normal" fill="#2E75B6" stroke="white" stroke-width="4" paint-order="stroke">yes</text>
+<rect x="1005" y="1305" width="300" height="70" rx="12" fill="#F3F3F3" stroke="#7F7F7F" stroke-width="1.5"/>
+<text x="1155" y="1331" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >Quick check</text>
+<text x="1155" y="1348" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >R2 skipped: unknown, not safe.</text>
+<text x="1155" y="1364" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >Verdict is labelled "Quick check"</text>
+<path d="M1155,1265 L1155,1305" fill="none" stroke="#444" stroke-width="1.6" marker-end="url(#arr)" stroke-linejoin="round"/>
+<text x="1167" y="1290" font-size="12" text-anchor="start" font-weight="normal" fill="#333" stroke="white" stroke-width="4" paint-order="stroke">no</text>
+<path d="M1155,1375 L1155,1686" fill="none" stroke="#444" stroke-width="1.6" stroke-dasharray="7,5" marker-end="url(#arr)" stroke-linejoin="round"/>
+<text x="1167" y="1560" font-size="12" text-anchor="start" font-weight="normal" fill="#333" stroke="white" stroke-width="4" paint-order="stroke">no R2 hits</text>
+<rect x="450" y="1290" width="440" height="100" rx="10" fill="#fff" stroke="#2E75B6" stroke-width="1.2" stroke-dasharray="5,4"/>
+<text x="670" y="1316" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >Fail closed</text>
+<text x="670" y="1336" font-size="12" text-anchor="middle" font-weight="normal" fill="#222" >A check that errors or times out gives no hit and</text>
+<text x="670" y="1352" font-size="12" text-anchor="middle" font-weight="normal" fill="#222" >no reassurance. Unknown never counts as safe.</text>
+<text x="670" y="1372" font-size="12" text-anchor="middle" font-weight="normal" fill="#222" >Page unreachable or scan unfinished: Suspicious at least.</text>
+<rect x="1460.0" y="1180.0" width="400" height="70" rx="12" fill="#E2EFDA" stroke="#548235" stroke-width="1.5"/>
+<text x="1660" y="1210.7749999999999" font-size="13" text-anchor="middle" font-weight="bold" fill="#222" >Sandbox loads the page</text>
+<text x="1660" y="1228.3249999999998" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >(one throwaway container per scan)</text>
+<path d="M670,1007 L670,1215 L1030,1215" fill="none" stroke="#2E75B6" stroke-width="1.6" marker-end="url(#arr_blue)" stroke-linejoin="round"/>
+<text x="690" y="1205" font-size="12" text-anchor="start" font-weight="normal" fill="#2E75B6" stroke="white" stroke-width="4" paint-order="stroke">R1 not blocked</text>
+<rect x="1415" y="1303" width="490" height="34" fill="#F8DCC4" stroke="#C9A084" stroke-width="1"/>
+<text x="1660.0" y="1325.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >What the page does</text>
+<rect x="1415" y="1337" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1337" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1358.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-JSREDIR  meta-refresh / JS redirect</text>
+<text x="1830.0" y="1358.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+2</text>
+<rect x="1415" y="1371" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1371" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1392.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-CREDS  password/OTP/card field, unverified</text>
+<text x="1830.0" y="1392.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+3</text>
+<rect x="1415" y="1405" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1405" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1426.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-POST  form posts elsewhere / to a webhook</text>
+<text x="1830.0" y="1426.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+3</text>
+<rect x="1415" y="1439" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1439" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1460.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-DL  triggers a download (.apk, .exe)</text>
+<text x="1830.0" y="1460.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+4, PHISHING</text>
+<rect x="1415" y="1493" width="490" height="34" fill="#F8DCC4" stroke="#C9A084" stroke-width="1"/>
+<text x="1660.0" y="1515.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >Evasion tricks</text>
+<rect x="1415" y="1527" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1527" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1548.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-HIDDEN  hidden text (display:none, tiny)</text>
+<text x="1830.0" y="1548.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+2</text>
+<rect x="1415" y="1561" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1561" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1582.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-INJECT  'this site is safe' / scanner text</text>
+<text x="1830.0" y="1582.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+3</text>
+<rect x="1415" y="1595" width="340" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<rect x="1755" y="1595" width="150" height="34" fill="white" stroke="#C9A084" stroke-width="1"/>
+<text x="1423" y="1616.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-ANTIDBG  blocks DevTools, obfuscated eval</text>
+<text x="1830.0" y="1616.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+1</text>
+<rect x="1395" y="1275" width="530" height="374" rx="10" fill="none" stroke="#C55A11" stroke-width="1.5" stroke-dasharray="6,4"/>
+<text x="1407" y="1295" font-size="13" text-anchor="start" font-weight="bold" fill="#C55A11" >R2: page facts (re-run once if page changes)</text>
+<path d="M1660,1250 L1660,1275" fill="none" stroke="#548235" stroke-width="1.6" marker-end="url(#arr_green)" stroke-linejoin="round"/>
+<rect x="40.0" y="1655.0" width="340" height="90" rx="12" fill="#fff" stroke="#7030A0" stroke-width="1.5"/>
+<text x="210" y="1687.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >Collect all hits</text>
+<text x="210" y="1704.375" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >every rule: id · hit · weight · detail</text>
+<text x="210" y="1721.25" font-size="12.5" text-anchor="middle" font-weight="normal" fill="#222" >plus each feed's result</text>
+<path d="M425,900 L210,900 L210,1655" fill="none" stroke="#2E75B6" stroke-width="1.6" marker-end="url(#arr_blue)" stroke-linejoin="round"/>
+<text x="318" y="890" font-size="12" text-anchor="middle" font-weight="normal" fill="#2E75B6" stroke="white" stroke-width="4" paint-order="stroke">R1 hits</text>
+<path d="M1660,1649 L1660,1690 L380,1690" fill="none" stroke="#C55A11" stroke-width="1.6" marker-end="url(#arr_orange)" stroke-linejoin="round"/>
+<text x="1000" y="1682" font-size="12" text-anchor="middle" font-weight="normal" fill="#C55A11" stroke="white" stroke-width="4" paint-order="stroke">R2 hits</text>
+<path d="M1345,640 L1357,640 L1357,1725 L380,1725" fill="none" stroke="#548235" stroke-width="1.6" marker-end="url(#arr_green)" stroke-linejoin="round"/>
+<text x="1000" y="1717" font-size="12" text-anchor="middle" font-weight="normal" fill="#548235" stroke="white" stroke-width="4" paint-order="stroke">feed hits</text>
+<path d="M210,1745 L210,1790" fill="none" stroke="#7030A0" stroke-width="1.6" marker-end="url(#arr_purple)" stroke-linejoin="round"/>
+<rect x="40" y="1790" width="340" height="34" fill="#E4DFEC" stroke="#A58CC0" stroke-width="1"/>
+<text x="210.0" y="1812.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >Hard overrides (any one decides)</text>
+<rect x="40" y="1824" width="220" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<rect x="260" y="1824" width="120" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<text x="48" y="1845.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-SCHEME / R-PRIV hit</text>
+<text x="320.0" y="1845.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >BLOCKED</text>
+<rect x="40" y="1858" width="220" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<rect x="260" y="1858" width="120" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<text x="48" y="1879.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Exact feed match</text>
+<text x="320.0" y="1879.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >PHISHING</text>
+<rect x="40" y="1892" width="220" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<rect x="260" y="1892" width="120" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<text x="48" y="1913.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >R-DL download</text>
+<text x="320.0" y="1913.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >PHISHING</text>
+<path d="M210,1926 L210,1966" fill="none" stroke="#7030A0" stroke-width="1.6" marker-end="url(#arr_purple)" stroke-linejoin="round"/>
+<rect x="40" y="1966" width="340" height="34" fill="#E4DFEC" stroke="#A58CC0" stroke-width="1"/>
+<text x="210.0" y="1988.0" font-size="13.5" text-anchor="middle" font-weight="bold" fill="#222" >Weighted points</text>
+<rect x="40" y="2000" width="190" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<rect x="230" y="2000" width="150" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<text x="48" y="2021.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Sum of rule weights</text>
+<text x="305.0" y="2021.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+N</text>
+<rect x="40" y="2034" width="190" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<rect x="230" y="2034" width="150" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<text x="48" y="2055.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Feed host-only match</text>
+<text x="305.0" y="2055.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+2</text>
+<rect x="40" y="2068" width="190" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<rect x="230" y="2068" width="150" height="34" fill="white" stroke="#A58CC0" stroke-width="1"/>
+<text x="48" y="2089.5" font-size="12.5" text-anchor="start" font-weight="normal" fill="#222" >Clean / unknown feed</text>
+<text x="305.0" y="2089.5" font-size="12.5" text-anchor="middle" font-weight="bold" fill="#222" >+0, never lowers</text>
+<path d="M210,2102 L210,2142" fill="none" stroke="#7030A0" stroke-width="1.6" marker-end="url(#arr_purple)" stroke-linejoin="round"/>
+<rect x="40.0" y="2149.0" width="340" height="66" rx="12" fill="#FFE699" stroke="#BF9000" stroke-width="1.5"/>
+<text x="210" y="2177.775" font-size="13" text-anchor="middle" font-weight="bold" fill="#222" >Result for final scoring</text>
+<text x="210" y="2195.3250000000003" font-size="13" text-anchor="middle" font-weight="normal" fill="#222" >hits · points · reasons</text>
+</svg>

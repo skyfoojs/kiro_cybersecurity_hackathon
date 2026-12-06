@@ -1,12 +1,15 @@
-import type { Brand, Hop, LlmExtract, LocalizedText, RuleResult, ScoringConfig, SourceResult, Verdict, VerdictMode } from '@safe-qr/shared';
+import type { Brand, Hop, LlmExtract, LocalizedText, RuleResult, ScoringConfig, SourceResult, ValidatorReview, Verdict, VerdictMode } from '@safe-qr/shared';
 import { fillTemplate, hostMatchesAny, tryParseUrl } from './hosts';
 
 export type LlmOutcome = { status: 'skipped' } | { status: 'failed' } | { status: 'ok'; data: LlmExtract };
+/** The second model's review. skipped / failed = ignored: Claude's points then stand as they are. */
+export type ValidatorOutcome = { status: 'skipped' } | { status: 'failed' } | { status: 'ok'; data: ValidatorReview };
 
 export type ScoreInput = {
   rules: readonly RuleResult[];
   sources: readonly SourceResult[];
   llm: LlmOutcome;
+  review?: ValidatorOutcome;
   finalUrl: string;
   hops: Hop[];
   mode: VerdictMode;
@@ -36,6 +39,83 @@ export function brandMismatch(brandLooksLike: string | null, finalUrl: string, b
   return hostMatchesAny(url, brand.officialDomains) ? null : brand;
 }
 
+/** Two organisation names refer to the same thing if one contains the other once punctuation is gone. */
+export function sameOrg(a: string, b: string): boolean {
+  const norm = (x: string) => x.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const x = norm(a);
+  const y = norm(b);
+  return x === '' || y === '' || x === y || x.includes(y) || y.includes(x);
+}
+
+const readable = (items: readonly string[]) => items.map((i) => i.replace(/_/g, ' ')).join(', ');
+
+/** One scored signal from Claude's facts. `fact` ties it to the validator's per-fact answer (null = not reviewable). */
+type Contribution = { fact: keyof ValidatorReview | null; points: number; reason: LocalizedText };
+
+/**
+ * Points from the LLM's facts, one contribution per signal. They can only ADD: nothing here is ever negative.
+ * Each signal is counted once, and signals the rules already cover are not counted twice.
+ */
+function llmContributions(
+  llm: LlmExtract,
+  finalUrl: string,
+  hits: readonly RuleResult[],
+  cfg: ScoringConfig,
+  brands: readonly Brand[],
+): Contribution[] {
+  const p = cfg.llmPoints;
+  const out: Contribution[] = [];
+
+  if (llm.text_addresses_ai_or_claims_safe) {
+    out.push({ fact: 'text_addresses_ai_or_claims_safe', points: p.claimsSafeOrAddressesAi, reason: cfg.messages.llmClaimsSafe });
+  }
+
+  // The page text or the logo names a known brand that this domain does not own.
+  const fromText = brandMismatch(llm.brand_looks_like, finalUrl, brands);
+  const mismatch = fromText ?? brandMismatch(llm.logo_brand, finalUrl, brands);
+  if (mismatch) {
+    out.push({ fact: fromText ? 'brand_looks_like' : null, points: p.brandMismatch, reason: fill(cfg.messages.llmBrandMismatch, { brand: mismatch.name }) });
+  }
+
+  // Logo and wording disagree about who the page is.
+  if (llm.logo_brand && llm.brand_looks_like && !sameOrg(llm.logo_brand, llm.brand_looks_like)) {
+    out.push({ fact: 'brand_looks_like', points: p.logoBrandMismatch, reason: cfg.messages.llmLogoMismatch });
+  }
+
+  // Sensitive requests. Skipped if R-CREDS already counted a credentials field, or the domain is an official one.
+  const url = tryParseUrl(finalUrl);
+  const official = url !== null && brands.some((b) => hostMatchesAny(url, b.officialDomains));
+  const asks = [...new Set(llm.asks_for.filter((a) => cfg.sensitiveAsks.includes(a)))];
+  if (asks.length > 0 && !official && !hits.some((r) => r.id === 'R-CREDS')) {
+    out.push({ fact: 'asks_for', points: p.asksSensitive, reason: fill(cfg.messages.llmAsksSensitive, { asks: readable(asks) }) });
+  }
+
+  // Pressure: per distinct tactic up to a cap. The plain urgency flag only counts when no tactic was named.
+  const tactics = [...new Set(llm.pressure_tactics)];
+  if (tactics.length > 0) {
+    out.push({ fact: 'pressure_tactics', points: Math.min(p.pressureTacticCap, tactics.length * p.pressureTactic), reason: fill(cfg.messages.llmPressure, { tactics: readable(tactics) }) });
+  } else if (llm.urgency_or_threat) {
+    out.push({ fact: 'urgency_or_threat', points: p.urgency, reason: cfg.messages.llmUrgency });
+  }
+
+  if (llm.moves_to_other_channel) {
+    out.push({ fact: 'moves_to_other_channel', points: p.movesToOtherChannel, reason: cfg.messages.llmMovesChannel });
+  }
+  return out;
+}
+
+/**
+ * The validator's safety rule: 'disagree' keeps only part of THAT fact's points (rounded up), never more.
+ * It touches nothing else: rule and feed points are not here, so the score cannot drop below the floor.
+ * 'agree', 'unsure', a missing review, or a failed one leave Claude's points unchanged.
+ */
+export function applyReview(items: readonly Contribution[], review: ValidatorOutcome | undefined, keeps: number): Contribution[] {
+  return items.map((c) => {
+    if (review?.status !== 'ok' || c.fact === null || review.data[c.fact] !== 'disagree') return c;
+    return { ...c, points: Math.min(c.points, Math.ceil(c.points * keeps)) };
+  });
+}
+
 /** HANDOFF §8: hard overrides, then weighted points. The LLM can only ADD points. */
 export function score(input: ScoreInput, cfg: ScoringConfig, brands: readonly Brand[]): Verdict {
   const hits = input.rules.filter((r) => r.hit);
@@ -43,8 +123,9 @@ export function score(input: ScoreInput, cfg: ScoringConfig, brands: readonly Br
   const base = { finalUrl: input.finalUrl, hops: input.hops, mode: input.mode };
   const malicious = input.sources.filter((s) => s.status === 'malicious');
   const suspicious = input.sources.filter((s) => s.status === 'suspicious');
-  for (const s of malicious) reasons.push(fill(cfg.messages.sourceMalicious, { source: s.name }));
-  for (const s of suspicious) reasons.push(fill(cfg.messages.sourceSuspicious, { source: s.name }));
+  // The same source can answer for several hops: one reason per source.
+  for (const n of new Set(malicious.map((s) => s.name))) reasons.push(fill(cfg.messages.sourceMalicious, { source: n }));
+  for (const n of new Set(suspicious.map((s) => s.name))) reasons.push(fill(cfg.messages.sourceSuspicious, { source: n }));
 
   // 1. Hard overrides
   if (hits.some((r) => r.block)) return { ...base, risk: 'blocked', score: 0, meter: 100, reasons };
@@ -57,19 +138,9 @@ export function score(input: ScoreInput, cfg: ScoringConfig, brands: readonly Br
   if (malicious.length > 0 && !cfg.overrides.sourceMaliciousIsPhishing) points += cfg.sourceSuspiciousPoints;
 
   if (input.llm.status === 'ok') {
-    const llm = input.llm.data;
-    if (llm.text_addresses_ai_or_claims_safe) {
-      points += cfg.llmPoints.claimsSafeOrAddressesAi;
-      reasons.push(cfg.messages.llmClaimsSafe);
-    }
-    const mismatch = brandMismatch(llm.brand_looks_like, input.finalUrl, brands);
-    if (mismatch) {
-      points += cfg.llmPoints.brandMismatch;
-      reasons.push(fill(cfg.messages.llmBrandMismatch, { brand: mismatch.name }));
-    }
-    if (llm.urgency_or_threat) {
-      points += cfg.llmPoints.urgency;
-      reasons.push(cfg.messages.llmUrgency);
+    for (const c of applyReview(llmContributions(input.llm.data, input.finalUrl, hits, cfg, brands), input.review, cfg.validatorDisagreeKeeps)) {
+      points += c.points;
+      if (c.points > 0) reasons.push(c.reason);
     }
   }
 

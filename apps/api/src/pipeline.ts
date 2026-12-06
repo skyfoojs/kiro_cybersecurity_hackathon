@@ -3,14 +3,17 @@ import { config } from './config';
 import { env } from './env';
 import { tryParseUrl } from './hosts';
 import { followRedirects, type RedirectResult } from './redirects';
-import { runRules } from './rules/index';
+import { GATE_RULE_IDS, runRules } from './rules/index';
 import type { RuleContext } from './rules/types';
-import { acquireSandbox } from './sandbox/pool';
-import { score, type LlmOutcome } from './scoring';
+import { extractFacts } from './llm/extract';
+import { reviewFacts } from './llm/validate';
+import { parsePageFacts } from './sandbox/pageFacts';
+import { runSandbox } from './sandbox/pool';
+import { score, type LlmOutcome, type ValidatorOutcome } from './scoring';
 import type { Session } from './security/sessions';
 import { checkSources } from './sources/index';
 
-/** Extra hop URLs we also send to S (beyond the input URL), to avoid hammering third-party APIs. */
+/** New hosts in the chain that also go to third-party APIs (beyond the input URL), to avoid hammering them. */
 const MAX_EXTRA_SOURCE_URLS = 5;
 
 /**
@@ -26,6 +29,7 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
   let failed = false;
   let deepFailed = false;
   let llm: LlmOutcome = { status: 'skipped' };
+  let review: ValidatorOutcome = { status: 'skipped' };
 
   const onRule = (r: RuleResult) => {
     rules.push(r);
@@ -37,8 +41,7 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
   };
 
   const work = async () => {
-    // S on the input URL starts right away, in parallel with the redirect walk (R1 network part).
-    const sInitial = checkSources(session.url, onSource);
+    // 1. Walk the redirect chain. Every hop is SSRF-checked before it is requested (security/ssrf.ts).
     const redirect: RedirectResult = await followRedirects(
       session.url,
       (hop) => {
@@ -59,26 +62,64 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
       hops,
       finalUrl: tryParseUrl(finalUrl) ?? new URL(session.url),
       redirectStop: redirect.stop,
+      certs: new Map(),
       brands: config.brands,
       page: null,
     };
 
-    // One extra S check per new host in the chain (the input URL's host is already being checked).
-    const seenHosts = new Set([ctx.inputUrl.host]);
-    const extra = chain
-      .filter((u) => !seenHosts.has(u.host) && seenHosts.add(u.host))
-      .slice(0, MAX_EXTRA_SOURCE_URLS);
+    // 2. Gate: R-SCHEME / R-PRIV. A hit means BLOCKED and nothing else runs (no rules, no feeds, no sandbox).
+    const isGate = (id: string) => GATE_RULE_IDS.includes(id);
+    const gate = await runRules('R1', config.rules.filter((d) => isGate(d.id)), ctx, onRule);
+    if (gate.some((r) => r.block)) return;
+
+    // 3. R1 rules ∥ feed lookup (S) on the input URL and every hop.
+    const seenHref = new Set([ctx.inputUrl.href]);
+    const seenHost = new Set([ctx.inputUrl.host]);
+    let externalChecks = 0;
+    const hopChecks = chain
+      .filter((u) => !seenHref.has(u.href))
+      .map((u) => {
+        seenHref.add(u.href);
+        // Third-party APIs (rate-limited) only see the first few new hosts; in-memory sources see every hop.
+        const newHost = !seenHost.has(u.host);
+        seenHost.add(u.host);
+        const external = newHost && externalChecks < MAX_EXTRA_SOURCE_URLS;
+        if (external) externalChecks++;
+        return checkSources(u.href, (r) => (external || r.status === 'malicious' || r.status === 'suspicious') && onSource(r), !external);
+      });
     await Promise.all([
-      runRules('R1', config.rules, ctx, onRule),
-      sInitial,
-      ...extra.map((u) => checkSources(u.href, onSource)),
+      runRules('R1', config.rules.filter((d) => !isGate(d.id)), ctx, onRule),
+      checkSources(session.url, onSource),
+      ...hopChecks,
     ]);
 
+    // 4. Deep Scan gate. Off = R2 and the LLM never run, and the verdict is labelled "quick".
     if (session.deepScan) {
       emit({ type: 'thought', text: 'Opening the page in a throwaway sandbox…' });
       try {
-        // TODO: sandbox → frames (emit 'frame') → PageFacts → R2 rules → extractFacts().
-        await acquireSandbox();
+        // sandbox → R2 on the first view → LLM facts.
+        const run = await runSandbox(session.url, (data) => emit({ type: 'frame', data }), signal);
+        const page = parsePageFacts(run.facts); // untrusted: invalid = deep scan failed (fail closed)
+        if (!page) throw new Error('Sandbox returned invalid page facts');
+        await runRules('R2', config.rules, { ...ctx, page }, onRule);
+        // Claude reads the first view and returns facts only (never a risk level). Failure is scored as suspicious.
+        emit({ type: 'thought', text: 'Reading what the page asks for…' });
+        llm = await extractFacts(
+          {
+            finalUrl,
+            title: page.title,
+            visibleText: page.visibleText, // visible text only: hidden text is R-HIDDEN evidence
+            screenshotJpegBase64: run.screenshotJpegBase64,
+            alreadyCovered: rules.filter((r) => r.hit).map((r) => r.id),
+          },
+          { actions: run.actions, onStep: (text) => emit({ type: 'thought', text }), signal },
+        );
+        // A second, non-Claude model reads the same visible text and challenges Claude's facts.
+        // It can only reduce the points those facts earned; failure or no key leaves them as they are.
+        if (llm.status === 'ok') {
+          review = await reviewFacts({ title: page.title, visibleText: page.visibleText, facts: llm.data }, { signal });
+        }
+        // TODO: re-run R2 once if the page changed after the agent's clicks.
       } catch (err) {
         console.error('[pipeline] deep scan failed:', (err as Error).message);
         deepFailed = true;
@@ -98,7 +139,7 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
   }
 
   const verdict = score(
-    { rules, sources, llm, finalUrl, hops, mode: session.deepScan ? 'deep' : 'quick', failed, deepFailed },
+    { rules, sources, llm, review, finalUrl, hops, mode: session.deepScan ? 'deep' : 'quick', failed, deepFailed },
     config.scoring,
     config.brands,
   );

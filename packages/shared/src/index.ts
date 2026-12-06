@@ -145,17 +145,52 @@ export const AskedFor = z.enum([
 ]);
 export type AskedFor = z.infer<typeof AskedFor>;
 
+export const PressureTactic = z.enum([
+  'deadline',
+  'account_suspension',
+  'legal_threat',
+  'prize_or_reward',
+  'secrecy',
+  'authority_impersonation',
+]);
+export type PressureTactic = z.infer<typeof PressureTactic>;
+
 export const LlmExtract = z
   .object({
+    /** The organisation the page's TEXT presents itself as. */
     brand_looks_like: z.string().max(100).nullable(),
+    /** The organisation shown by the LOGO / visual styling in the screenshot. */
+    logo_brand: z.string().max(100).nullable(),
     asks_for: z.array(AskedFor).max(10),
     urgency_or_threat: z.boolean(),
+    pressure_tactics: z.array(PressureTactic).max(6),
+    /** Asks the visitor to continue on WhatsApp, Telegram, SMS, email or a phone number. */
+    moves_to_other_channel: z.boolean(),
     text_addresses_ai_or_claims_safe: z.boolean(),
     summary_en: z.string().max(600),
     summary_bm: z.string().max(600),
   })
   .strict();
 export type LlmExtract = z.infer<typeof LlmExtract>;
+
+/**
+ * The validator (a different model, text only) answers per fact. It can never add anything:
+ * 'disagree' can only reduce the points Claude's own fact earned. Logo and screenshot facts are not reviewed.
+ */
+export const ValidatorVerdict = z.enum(['agree', 'disagree', 'unsure']);
+export type ValidatorVerdict = z.infer<typeof ValidatorVerdict>;
+
+export const ValidatorReview = z
+  .object({
+    brand_looks_like: ValidatorVerdict,
+    asks_for: ValidatorVerdict,
+    urgency_or_threat: ValidatorVerdict,
+    pressure_tactics: ValidatorVerdict,
+    moves_to_other_channel: ValidatorVerdict,
+    text_addresses_ai_or_claims_safe: ValidatorVerdict,
+  })
+  .strict();
+export type ValidatorReview = z.infer<typeof ValidatorReview>;
 
 // ---------------------------------------------------------------------------
 // Sandbox page facts (produced by the untrusted sandbox; validated by the API)
@@ -296,9 +331,20 @@ export const ScoringConfig = z
         claimsSafeOrAddressesAi: z.number().nonnegative(),
         brandMismatch: z.number().nonnegative(),
         urgency: z.number().nonnegative(),
+        /** Sensitive things asked for (see sensitiveAsks). Counted once, and not when R-CREDS already hit. */
+        asksSensitive: z.number().nonnegative(),
+        /** Per distinct pressure tactic, up to pressureTacticCap points in total. Replaces `urgency` when present. */
+        pressureTactic: z.number().nonnegative(),
+        pressureTacticCap: z.number().nonnegative(),
+        movesToOtherChannel: z.number().nonnegative(),
+        /** The logo names a different organisation than the page text does. */
+        logoBrandMismatch: z.number().nonnegative(),
       })
       .strict(),
     sourceSuspiciousPoints: z.number().nonnegative(),
+    /** Share of a fact's points that is kept when the validator disagrees (0 = remove, 1 = keep). Rounded up. */
+    validatorDisagreeKeeps: z.number().min(0).max(1),
+    sensitiveAsks: z.array(AskedFor).min(1),
     /** Reason text for non-rule signals. Templates may use {source}, {brand}. */
     messages: z
       .object({
@@ -307,6 +353,10 @@ export const ScoringConfig = z
         llmClaimsSafe: LocalizedText,
         llmBrandMismatch: LocalizedText,
         llmUrgency: LocalizedText,
+        llmAsksSensitive: LocalizedText,
+        llmPressure: LocalizedText,
+        llmMovesChannel: LocalizedText,
+        llmLogoMismatch: LocalizedText,
         deepScanFailed: LocalizedText,
         scanFailed: LocalizedText,
         noIssues: LocalizedText,

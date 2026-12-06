@@ -10,6 +10,8 @@ import { isAvailable as sandboxAvailable } from './sandbox/pool';
 import { createMessageLimiter, scanRateLimit } from './security/rateLimit';
 import { activeSessionCount, claimSession, createSession, endSession, type Session } from './security/sessions';
 import { assertPublicUrl } from './security/ssrf';
+import { SYNC_EVERY_MS } from './sources/feeds/sources';
+import { syncAll } from './sources/feeds/sync';
 
 const app = express();
 app.disable('x-powered-by');
@@ -142,6 +144,14 @@ async function handleStream(ws: WebSocket, session: Session): Promise<void> {
     if (ws.readyState === ws.OPEN) ws.close(1000, 'done');
   }
 }
+
+// Threat feeds: sync at startup (non-blocking) and then hourly. Each source's own minIntervalMs decides if it downloads.
+const syncFeeds = () =>
+  void syncAll().then((rs) => {
+    for (const r of rs) if (r.status === 'failed') console.warn(`[feeds] ${r.id}: ${r.reason}`);
+  });
+syncFeeds();
+setInterval(syncFeeds, SYNC_EVERY_MS).unref();
 
 server.listen(env.PORT, () => {
   console.log(`[api] listening on :${env.PORT} · ${config.rules.length} rules loaded · web origin ${env.WEB_ORIGIN}`);

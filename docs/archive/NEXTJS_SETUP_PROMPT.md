@@ -1,5 +1,7 @@
 # Prompt: scaffold the SafeQR repo (paste into Claude Code at the repo root)
 
+> **Archived.** This one-off prompt created the initial skeleton and is kept for history only. It refers to `HANDOFF.md` and `CLAUDE.md` in the repo root; they are now `docs/HANDOFF.md` and `AGENTS.md`. For current setup see the root `README.md`.
+
 > Put `HANDOFF.md` and `CLAUDE.md` in the empty repo root first, then paste everything below the line.
 
 ---
