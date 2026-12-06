@@ -1,13 +1,12 @@
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { FREE_HOSTS_FILE } from '../paths';
 import { ruleResult, type RuleHandler } from './types';
 
 const Params = z.object({});
 const FreeHosts = z.object({ schemaVersion: z.literal(1), updatedAt: z.string(), suffixes: z.array(z.string().min(1)) });
 
-const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'data/freeHosts.json');
+const FILE = FREE_HOSTS_FILE;
 
 let cached: readonly string[] | null = null;
 

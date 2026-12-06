@@ -51,11 +51,11 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
 
 1. User opens the web app (it looks like a phone app on both phone and laptop) and taps **Scan**. The browser camera or an image upload decodes the QR **client-side**.
 2. QR contents are a plain string. If it's not `http(s)` (`WIFI:`, `sms:`, `tel:`, `intent://`), show a warning and **stop**.
-3. The app reads the **Deep Scan** setting from localStorage and calls `POST /scan { url, deepScan }`. It gets back a `sessionId` and opens a WebSocket.
+3. The app reads the **Deep Scan** setting from localStorage, opens a WebSocket to `/stream` and sends `{ type: 'scan', url, deepScan }` as its first message. The server answers `started` and streams the rest on the same socket.
 4. **Deep Scan ON (default):** the sandbox screen (inside the app) shows the URL being browsed live, with the agent's "thoughts" and the redirect map stacked below.
    **Deep Scan OFF:** no sandbox screen; only the quick checks run (R1 rules + S sources). The verdict card shows a "⚡ Quick check: deep scan off" badge.
 5. Results stream in as each check finishes.
-6. Final **verdict card**: ✅ Safe / ⚠️ Suspicious / 🚨 Phishing, plus reasons. "Open for real" only appears when the verdict is green.
+6. Final **verdict card**: ✅ Safe / ⚠️ Suspicious / 🚨 Phishing, plus reasons. "Open link" is always offered after the verdict, as a user tap; when the verdict is not green it is red and labelled "(unsafe)".
 
 ---
 
@@ -64,7 +64,7 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
 ```
             ┌──────────────── Frontend (Next.js, phone + PC) ────────────────┐
             │ Mobile app shell · QR decode · Settings (localStorage) · Sandbox │
-            │ POST /scan {url, deepScan} → WS stream → verdict               │
+            │ WS /stream: {scan, url, deepScan} → streamed results → verdict  │
             └───────────────────────────────┬────────────────────────────────┘
                                             │
                    ┌──────────────── API / Orchestrator (Node, TS) ────────────────┐
@@ -164,7 +164,7 @@ type Settings = {
 ```
 
 - UI: a ⚙️ **Settings** sheet with toggles. Changes apply to the **next** scan.
-- The client sends `deepScan` with each `/scan` request. **The server decides**: it forces `deepScan=false` when Vercel Sandbox is unavailable (no credentials configured), and tells the client via a WS `notice` event.
+- The client sends `deepScan` with each scan request. **The server decides**: it forces `deepScan=false` when Vercel Sandbox is unavailable (no credentials configured), and tells the client via a WS `notice` event.
 - `deepScan` only **reduces** what runs. It never changes how the remaining results are scored.
 - **Deep Scan OFF consequences:** R2 rules (page facts) and the LLM don't run, so their signals are "unknown", not "safe". The verdict shows the "⚡ Quick check" badge and the text *"Turn on Deep Scan for a full check."*
 - Nothing sensitive goes in localStorage: no API keys, no scan history with full URLs (an optional history may keep hostnames only).
@@ -343,19 +343,16 @@ return score >= cfg.thresholds.phishing ? 'phishing'
 
 ## 9. API contract
 
-### `POST /scan`
-```jsonc
-// req
-{ "url": "https://bit.ly/abc", "deepScan": true }   // zod: http(s), ≤2048 chars; deepScan optional (default true)
-// res 200
-{ "sessionId": "base64url-24-bytes", "cached": false, "deepScan": true }   // deepScan = what the server will ACTUALLY do
-// res 200 (cached)
-{ "cached": true, "verdict": { ... } }
-// 400 invalid / blocked · 429 rate-limited or busy
-```
+### `WS /stream`: one socket = one scan
+No session IDs and no `POST /scan`: everything happens on one WebSocket, so no state has to survive between requests (needed on Vercel Functions, where requests can land on different instances). The upgrade is refused with **403** unless `Origin` is one of `WEB_ORIGIN`.
 
-### `WS /stream?session=<id>` (server → client)
+Client → server, **first message** (within 10 s; `WsScanStart`, zod-validated, strict):
 ```jsonc
+{ "type": "scan", "url": "https://bit.ly/abc", "deepScan": true }   // http(s), ≤2048 chars; deepScan optional (default true)
+```
+Server → client:
+```jsonc
+{ "type": "started", "deepScan": true, "cached": false }           // deepScan = what the server will ACTUALLY do
 { "type": "hop",     "hop": { "index": 1, "url": "...", "status": 302, "kind": "http" } }
 { "type": "rule",    "result": { "id": "R-AGE", "hit": true, "weight": 2, "block": false, "label": { "en": "...", "bm": "..." }, "detail": { "en": "Domain is 3 days old", "bm": "Domain berusia 3 hari" } } }
 { "type": "source",  "result": { "name": "virustotal", "status": "malicious", "detail": "7/90 engines" } }
@@ -363,9 +360,13 @@ return score >= cfg.thresholds.phishing ? 'phishing'
 { "type": "thought", "text": "Found password + OTP fields" }       // deepScan only
 { "type": "notice",  "text": "Deep scan unavailable, quick check only" }
 { "type": "verdict", "verdict": { "risk": "safe | suspicious | phishing | blocked", "score": 12, "meter": 96, "reasons": ["..."], "finalUrl": "...", "hops": [], "mode": "deep|quick" } }
-{ "type": "error",   "message": "..." }
+{ "type": "error",   "code": "invalid | blocked | rate_limited | busy | server", "message": "..." }
 ```
-Client → server (interactive mode only, safe verdict only): `{ "type": "tap", "x", "y" }`, `{ "type": "scroll", "dy" }`.
+- Normal: `started` → streamed results → `verdict` → server closes (1000).
+- Cached: `started { cached: true }` → `verdict` → close.
+- Refused (invalid request, SSRF-blocked URL, 5 scans/min/IP exceeded, `MAX_ACTIVE_SCANS` reached): one `error` → close (1008). The client shows its own translated text per `code`.
+
+Client → server after `started` (interactive mode only, safe verdict only): `{ "type": "tap", "x", "y" }`, `{ "type": "scroll", "dy" }`.
 
 ### `GET /health`
 Returns `{ ok, sandboxAvailable, rulesLoaded }`.
@@ -376,13 +377,13 @@ Returns `{ ok, sandboxAvailable, rulesLoaded }`.
 
 | Threat | Mitigation |
 |---|---|
-| Spamming `/scan` | `express-rate-limit` 5/min/IP + global `MAX_ACTIVE_SCANS` + a spending cap on the LLM account |
+| Spamming scans | 5 scans/min/IP (in memory, **per instance** on Vercel: add a Vercel Firewall rate-limit rule on `/stream` for a global cap) + `MAX_ACTIVE_SCANS` per instance + spending caps on the LLM and Vercel accounts. The IP comes from Vercel's `x-real-ip` on Vercel, the socket elsewhere (forwarding headers are never trusted off Vercel) |
 | Malicious input | zod; the URL + `deepScan` flag are the **only** user inputs; sandbox config is hard-coded |
 | Command injection into the sandbox | `@vercel/sandbox` SDK with fixed options; the URL goes in as a zod-validated JSON line on stdin, never a shell string or argument |
 | SSRF | DNS check before the scan **and** at every redirect hop (API) **and** the Vercel Sandbox firewall deny list **and** the Playwright route guard. `DEMO_ALLOW_HOSTS` is dev-only and only affects the API |
 | Sandbox escape | Firecracker microVM per scan, non-persistent, no secrets, no exposed ports |
 | Free-proxy abuse | Only the scanned URL and its redirects, 60s cap, no typing |
-| Session hijack | Random 24-byte ID tied to the requester's IP; expires after 60s |
+| Session hijack / cross-site sockets | No session IDs exist: one socket = one scan. The upgrade requires an allowed `Origin` (`WEB_ORIGIN`), and the scan request must arrive within 10 s |
 | Repeated scans | In-memory verdict cache per URL + mode |
 | Cost abuse | Rate limit + `MAX_ACTIVE_SCANS` + Vercel spending cap |
 
@@ -395,7 +396,7 @@ Returns `{ ok, sandboxAvailable, rulesLoaded }`.
 | Layer | Choice |
 |---|---|
 | Frontend | Next.js (App Router) + React + Tailwind; **mobile app shell (max 430px) with side bars on desktop**; `BarcodeDetector` with `jsQR` fallback; `<canvas>` sandbox screen; localStorage settings |
-| API | Node + TypeScript (Express), `ws`, `zod`, `express-rate-limit`, `@vercel/sandbox` |
+| API | Node + TypeScript (Express), `ws`, `zod`, `@vercel/sandbox`. Bundled with esbuild into one Vercel Function |
 | Shared | `packages/shared`: zod schemas + TS types for HTTP/WS contracts, the API ↔ sandbox protocol, and settings |
 | Storage | JSON config files + in-memory Maps + optional JSONL log. **No DB** |
 | Sandbox | Vercel Sandbox (Firecracker microVM) + Playwright (headless Chromium), CDP screencast, slim image in Vercel Container Registry |
@@ -428,7 +429,8 @@ safe-qr/
 │       ├── data/                     # feeds/*.json (generated), scans.jsonl (optional). Gitignored
 │       ├── test/                     # node:test suites, run with `npm run test -w @safe-qr/api`
 │       └── src/
-│           ├── server.ts             # /scan, /health, WS, hourly feed sync
+│           ├── app.ts                # Express + WS /stream + /health (shared by both entries); server.ts = local listen
+│           ├── paths.ts              # every runtime file path (works from src/ and the bundle)
 │           ├── config.ts, env.ts     # load + zod-validate JSON config / env
 │           ├── pipeline.ts           # redirect walk → gate → (R1 ∥ S) → [Deep Scan: sandbox → R2 → Claude → validator] → scoring
 │           ├── redirects.ts, hosts.ts, cache.ts
@@ -436,7 +438,7 @@ safe-qr/
 │           ├── sources/              # blocklist, feedSource + feeds/ (types, normalize, parsers, sync, index, cli), virustotal, gsb, urlhaus
 │           ├── sandbox/              # pool.ts (create/destroy microVM), run.ts (stdin/stdout protocol), pageFacts.ts
 │           ├── llm/                  # extract.ts (+ agent loop), actions.ts, prompt.ts, validate.ts, validatorPrompt.ts
-│           ├── security/             # ssrf.ts, rateLimit.ts, sessions.ts
+│           ├── security/             # ssrf.ts, rateLimit.ts, clientIp.ts
 │           └── scoring.ts
 ├── packages/shared/src/index.ts      # contracts (zod + types)
 ├── sandbox/                          # Dockerfile (slim, → VCR), Dockerfile.full (rollback), browser-server.ts (runs inside the microVM)
@@ -459,7 +461,7 @@ PORT=4000  WEB_ORIGIN=http://localhost:3000
 MAX_ACTIVE_SCANS=5  SCAN_TIMEOUT_MS=90000  SOURCE_TIMEOUT_MS=5000
 DEMO_ALLOW_HOSTS=            # dev only
 ```
-Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
+Web: `NEXT_PUBLIC_WS_URL` only (no secrets; default `ws://localhost:4000`).
 
 ---
 
@@ -468,7 +470,7 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 | Time | Goal | Done when |
 |---|---|---|
 | **0:00–0:30** | Scaffold the repo (see `archive/NEXTJS_SETUP_PROMPT.md`), config JSON files, demo site running, print QR codes | `npm run dev` boots web + api; `/health` shows rules loaded |
-| **0:30–2:00** | **R1 rules** from JSON + HTTP redirect unwrapper + `/scan` (zod, rate-limit) | Demo QR → hop list + rule hits stream over WS |
+| **0:30–2:00** | **R1 rules** from JSON + HTTP redirect unwrapper + `WS /stream` (zod, rate-limit) | Demo QR → hop list + rule hits stream over WS |
 | **0:30–2:00** (parallel) | **Frontend**: QR decode, Settings sheet (localStorage), WS client, verdict card | App shell looks like a phone app on the laptop (bars both sides); camera → URL → streamed events; toggling Deep Scan changes the request |
 | **2:00–3:30** | **Sandbox**: push the image to VCR, Vercel credentials in `.env`, host the demo site publicly, R2 rules on page facts | Public demo phishing page renders live in the sandbox screen with red outlines |
 | **3:30–4:30** | **S sources** (blocklist + VirusTotal + GSB), `allSettled` + timeouts | Source results stream in, with Deep Scan on or off |
@@ -535,7 +537,9 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 - [ ] Sandbox region: `sin1` (Singapore) is closest to Malaysian users; check it's available for the project.
 - [x] ~~Agent loop over stdin~~: done. Still to check: how often the chosen model actually looks around on long pages (on `example.com` it reported straight away).
 - [ ] Interactive mode: the sandbox currently stops when the verdict is sent. Taps/scroll need it kept alive after a **safe** verdict and a stdin `tap`/`scroll` command.
-- [ ] Hosting the API on Vercel Functions: WebSockets work (public beta) but instances don't share memory, so sessions/cache/rate limits need Redis, or the scan must start over the WebSocket itself. Hosting the API on any normal Node host avoids this.
+- [x] ~~Hosting the API on Vercel Functions~~: done (§19); the scan starts over the WebSocket itself.
+- [ ] Global rate limit: add a Vercel Firewall rule for `/stream` (the in-memory limit is per instance).
+- [ ] Remove the 8 env vars that were added to the **web** project by mistake (they belong in the API project or in GitHub Actions).
 - [ ] Deferred LLM metrics: `evidence` (verbatim quotes the code can verify) and `page_purpose`.
 - [ ] Align the demo data (`local-feed.json`, `blocklist.json`) with the FeedMe sites (§18).
 - [ ] Owners: Frontend + settings / API + R + config / Sandbox / S + LLM + scoring.
@@ -571,13 +575,24 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 - `config/local-feed.json` and `config/blocklist.json` still hold the old Bank Kenari demo entries, not the FeedMe sites.
 - The R-CERTMISMATCH self-signed-certificate integration test from the feeds roadmap is not written (the mismatch logic is tested with mock certificates).
 
-## 19. Hosting (live site)
+## 19. Hosting (live site): all on Vercel
 
-| Part | Where | Notes |
-|---|---|---|
-| `apps/web` | Vercel project | Set `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` to the API's public URL |
-| `apps/api` | Any Node host with long-lived processes (simplest), or Vercel Functions | Set `WEB_ORIGIN` to the web app's URL. On Vercel Functions see §16 (shared state) |
-| Sandboxes | Vercel Sandbox, image in VCR | Credentials only in the API's env. Spending cap on |
-| `demo/sus-demo-site` | Its own public deployment | Needed for deep scans of the demo |
+Two Vercel projects, both connected to GitHub (`main` deploys production):
 
-Never set `DEMO_ALLOW_HOSTS` in production.
+| Project | Root | URL | Notes |
+|---|---|---|---|
+| `kiro-cybersecurity-hackathon` | `apps/web` (Next.js) | https://kiro-cybersecurity-hackathon.vercel.app | Env: `NEXT_PUBLIC_WS_URL=wss://kiro-cybersecurity-hackathon-api.vercel.app`. Also owns the `safeqr-sandbox` VCR repository |
+| `kiro-cybersecurity-hackathon-api` | `apps/api` (Fluid compute, Node 24) | https://kiro-cybersecurity-hackathon-api.vercel.app | One function, `api/server.mjs`, exports the same http.Server as local dev; `vercel.json` rewrites every path to it. Build: `npm run build:vercel` (esbuild bundles `src/` + `@safe-qr/shared` + SDKs into `dist/app.mjs`, because Vercel's loader can't `require()` some ESM-only SDK dependencies). `maxDuration` 300 s |
+
+API project settings: `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_MODEL`, `VALIDATOR_*` (optional), `WEB_ORIGIN=https://kiro-cybersecurity-hackathon.vercel.app`, and `SANDBOX_IMAGE=skyfoojss-projects/kiro-cybersecurity-hackathon/safeqr-sandbox:<sha>` (team-scoped, because the image lives in the web project; shared with the team via `vercel vcr permissions safeqr-sandbox add <team_id>`). **No** `VERCEL_TOKEN` and **no** `DEMO_ALLOW_HOSTS`.
+
+How the sandbox logs in on Vercel: the edge passes the API project's OIDC token in `x-vercel-oidc-token`. `app.ts` reads it at WebSocket upgrade and hands it to `createSandbox()` (`authFromOidcToken()` in `sandbox/pool.ts`), because the SDK's own lookup depends on request context that a socket's message handlers don't have.
+
+What changes on serverless, and is acceptable for now:
+- Cache, rate limit and `MAX_ACTIVE_SCANS` are **per instance**. Add a Vercel Firewall rate-limit rule for `/stream`.
+- Threat feeds are downloaded into `/tmp` per instance at cold start (then hourly while it lives). Until the first download finishes, feed lookups answer "unknown", never "clean".
+- A WebSocket closes when the function reaches `maxDuration` (300 s); scans are capped at `SCAN_TIMEOUT_MS` (90 s).
+
+After a new sandbox image push: update `SANDBOX_IMAGE` in the API project (team-scoped form above) and redeploy it.
+
+`demo/sus-demo-site` / `demo/feedme-test-sites`: deploy publicly to deep-scan them (a cloud sandbox can't reach `localhost`).

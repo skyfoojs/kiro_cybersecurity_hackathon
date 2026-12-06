@@ -66,7 +66,7 @@ Everything is optional. With an empty `.env`, quick scans work using the rules, 
 | `MAX_ACTIVE_SCANS`, `SCAN_TIMEOUT_MS`, `SOURCE_TIMEOUT_MS` | Concurrency and timeouts | `5`, `60000`, `5000` |
 | `DEMO_ALLOW_HOSTS` | **Dev only.** Hosts that bypass the SSRF guard (for the demo sites) | empty |
 
-Secrets live only in the API process. Never put them in `apps/web`, `NEXT_PUBLIC_*` variables or the sandbox. The web app only needs `NEXT_PUBLIC_API_URL` / `NEXT_PUBLIC_WS_URL` if the API is not on `localhost:4000` (put them in `apps/web/.env.local`).
+Secrets live only in the API process. Never put them in `apps/web`, `NEXT_PUBLIC_*` variables or the sandbox. The web app only needs `NEXT_PUBLIC_WS_URL` if the API is not on `ws://localhost:4000` (put it in `apps/web/.env.local`). Live: web https://kiro-cybersecurity-hackathon.vercel.app, API https://kiro-cybersecurity-hackathon-api.vercel.app (see `docs/HANDOFF.md` §19).
 
 Rules, brands, blocklist and scoring are plain JSON in [apps/api/config/](apps/api/config/). They are validated at startup, and an invalid file stops the server from booting.
 

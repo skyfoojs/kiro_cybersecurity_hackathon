@@ -34,6 +34,7 @@ const en = {
   cancelScan: 'Cancel scan',
   checkAnother: 'Check another link or QR',
   openLink: 'Open link',
+  openLinkUnsafe: 'Open link (unsafe)',
   destination: 'Destination',
   cancel: 'Cancel',
   uploadImageShort: 'Upload image',
@@ -83,6 +84,7 @@ const en = {
   appliesNextScan: 'Changes apply to your next scan.',
   errors: {
     network: 'Cannot reach the QRSper server.',
+    busy: 'QRSper is busy right now. Try again in a moment.',
     rateLimited: 'Too many scans. Wait a minute and try again.',
     blocked: 'This link cannot be scanned. It may point to a private or internal address.',
     invalid: 'That does not look like a valid link.',
@@ -139,6 +141,7 @@ const bm: Strings = {
   cancelScan: 'Batal imbasan',
   checkAnother: 'Semak pautan atau QR lain',
   openLink: 'Buka pautan',
+  openLinkUnsafe: 'Buka pautan (tidak selamat)',
   destination: 'Destinasi',
   cancel: 'Batal',
   uploadImageShort: 'Muat naik gambar',
@@ -188,6 +191,7 @@ const bm: Strings = {
   appliesNextScan: 'Perubahan berkuat kuasa pada imbasan seterusnya.',
   errors: {
     network: 'Tidak dapat menghubungi pelayan QRSper.',
+    busy: 'QRSper sedang sibuk. Cuba lagi sebentar lagi.',
     rateLimited: 'Terlalu banyak imbasan. Tunggu seminit dan cuba lagi.',
     blocked: 'Pautan ini tidak boleh diimbas. Ia mungkin menghala ke alamat dalaman.',
     invalid: 'Itu bukan pautan yang sah.',

@@ -40,19 +40,19 @@ You are working on **QRSper**, a 7-hour hackathon project: a web app that scans 
 1. **The LLM never decides safety.** It only returns the `LlmExtract` fact schema. It never outputs a risk level, and its signals can only ADD points in scoring. The validator (a second, non-Claude model) can only REDUCE the points of Claude's own facts, never rule or feed points.
 2. **Fail closed.** Timeout, error or invalid output → "unknown"/"suspicious", never "clean"/"safe".
 3. **Unknown ≠ safe.** Missing data never lowers a score. Deep Scan off → verdict mode is `"quick"` and labelled as such.
-4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open for real" button on a **safe** verdict.
+4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open link" button on the result screen. That button is always offered, but on any verdict other than safe it is red and labelled "(unsafe)", and it only works when the user taps it.
 5. **QR output is a plain string.** Only `http(s)` goes to the API; `WIFI:`, `sms:`, `tel:`, `intent:` etc. show a warning.
 6. **SSRF:** block private/loopback/link-local/metadata IPs at DNS-resolve time, before the scan **and** on every request inside the sandbox. `DEMO_ALLOW_HOSTS` is a dev-only bypass.
 7. **Secrets only in the API process.** Never in `apps/web`, never in `NEXT_PUBLIC_*`, never in sandboxes, never in localStorage.
 8. **Sandboxes are throwaway Vercel Sandbox microVMs** created with hard-coded options (see HANDOFF §7.3): `persistent: false`, no env/secrets, no exposed ports, firewall denies private ranges, always stopped after the scan. The URL goes in over stdin as zod-validated JSON, followed only by the read-only agent-loop actions (`scroll`, `screenshot`, `find_inputs`) and `done`; the sandbox answers with JSON lines on stdout that the API zod-validates and size-caps line by line. Never add a goto, click or type action. Never build shell commands or command arguments from user input.
 9. **Untrusted page content** goes to the LLM wrapped in `<untrusted_page>` and visible-only. Hidden text and injection attempts are evidence (R-HIDDEN, R-INJECT).
 10. **Render untrusted text as text.** Never `dangerouslySetInnerHTML` for page text, LLM output or source details.
-11. The only client inputs the API accepts are `{ url, deepScan }` and, in interactive mode, `tap`/`scroll`. All are zod-validated and rate-limited.
+11. The only client inputs the API accepts are `{ url, deepScan }` (the first WebSocket message) and, in interactive mode, `tap`/`scroll`. All are zod-validated and rate-limited.
 
 If a task seems to need breaking one of these, stop and ask.
 
 ## Pipeline (api)
-`POST /scan` → validate → cache check → create session → **redirect walk + gate** (R-SCHEME / R-PRIV, SSRF at every hop; a hit = blocked, stop) → run **R1 ∥ S** (always) and, if `deepScan`, **sandbox → R2 page facts → Claude extract → validator review** → `scoring.ts` (from `scoring.json`) → `verdict` event. Stream every intermediate result over WS as it arrives.
+`WS /stream`, first message `{ type: 'scan', url, deepScan }` → validate → rate limit → cache check → **redirect walk + gate** (R-SCHEME / R-PRIV, SSRF at every hop; a hit = blocked, stop) → run **R1 ∥ S** (always) and, if `deepScan`, **sandbox → R2 page facts → Claude extract → validator review** → `scoring.ts` (from `scoring.json`) → `verdict` event. Stream every intermediate result over WS as it arrives.
 
 ## Testing
 - Use `demo/feedme-test-sites` (set `DEMO_ALLOW_HOSTS`, see the README). Expected: `:5101` → ✅; `:5102` (raw IP, `/go/claim`) → caught by rules and the blocklist, at least ⚠️ in quick mode; `:5103` → passes every rule, only Claude's facts catch it (deep scan only).

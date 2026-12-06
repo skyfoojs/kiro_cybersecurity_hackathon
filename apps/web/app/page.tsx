@@ -1,52 +1,36 @@
 'use client';
 
 import { useState } from 'react';
-import type { Verdict } from '@safe-qr/shared';
 import { ScanIcon } from '@/components/icons';
 import { Scanner } from '@/components/Scanner';
 import { SecondaryButton, Screen } from '@/components/Screen';
-import { CachedScanView, LiveScanView } from '@/components/ScanView';
+import { LiveScanView } from '@/components/ScanView';
 import { useSettings } from '@/hooks/useSettings';
-import { ScanError, startScan } from '@/lib/api';
 import { strings } from '@/lib/i18n';
 import { classifyQr, type NonUrlReason } from '@/lib/qr';
 
 type Phase =
   | { name: 'scan' }
-  | { name: 'starting'; url: string }
   | { name: 'warn'; reason: NonUrlReason; raw: string }
-  | { name: 'live'; url: string; sessionId: string; deepScan: boolean }
-  | { name: 'cached'; url: string; verdict: Verdict }
-  | { name: 'error'; message: string };
+  /** `id` remounts the view (= a new socket, a new scan) every time, even for the same URL. */
+  | { name: 'live'; id: number; url: string; deepScan: boolean };
+
+let nextScanId = 1;
 
 export default function HomePage() {
   const { settings } = useSettings();
   const t = strings(settings.language);
   const [phase, setPhase] = useState<Phase>({ name: 'scan' });
 
-  const onResult = async (raw: string) => {
+  const onResult = (raw: string) => {
     const qr = classifyQr(raw);
     if (qr.kind === 'non-url') {
       setPhase({ name: 'warn', reason: qr.reason, raw: qr.raw });
       return;
     }
-    setPhase({ name: 'starting', url: qr.url });
-    try {
-      const res = await startScan(qr.url, settings.deepScan);
-      if (res.cached) setPhase({ name: 'cached', url: qr.url, verdict: res.verdict });
-      else setPhase({ name: 'live', url: qr.url, sessionId: res.sessionId, deepScan: res.deepScan });
-    } catch (err) {
-      const status = err instanceof ScanError ? err.status : -1;
-      const message =
-        status === 0
-          ? t.errors.network
-          : status === 429
-            ? t.errors.rateLimited
-            : status === 400
-              ? t.errors.blocked
-              : t.errors.generic;
-      setPhase({ name: 'error', message });
-    }
+    // Deep Scan is read from settings when the scan starts; the server may still force a quick check.
+    // The scan itself starts over one WebSocket inside LiveScanView (cached results and refusals arrive there too).
+    setPhase({ name: 'live', id: nextScanId++, url: qr.url, deepScan: settings.deepScan });
   };
 
   const reset = () => setPhase({ name: 'scan' });
@@ -60,17 +44,7 @@ export default function HomePage() {
 
   switch (phase.name) {
     case 'scan':
-      return <Scanner lang={settings.language} onResult={(raw) => void onResult(raw)} />;
-    case 'starting':
-      return (
-        <Screen center>
-          <div className="text-center">
-            <h1 className="font-heading text-[34px] leading-tight">{t.checkingTitle}</h1>
-            <p className="mt-4 text-sm text-muted">{t.notOpened}</p>
-            <p className="mt-2 break-all text-sm font-semibold text-muted">{phase.url}</p>
-          </div>
-        </Screen>
-      );
+      return <Scanner lang={settings.language} onResult={onResult} />;
     case 'warn':
       return (
         <Screen actions={againButton}>
@@ -86,23 +60,6 @@ export default function HomePage() {
         </Screen>
       );
     case 'live':
-      return (
-        <LiveScanView
-          key={phase.sessionId}
-          sessionId={phase.sessionId}
-          url={phase.url}
-          deepScan={phase.deepScan}
-          settings={settings}
-          onReset={reset}
-        />
-      );
-    case 'cached':
-      return <CachedScanView verdict={phase.verdict} settings={settings} onReset={reset} />;
-    case 'error':
-      return (
-        <Screen actions={againButton} center>
-          <p className="rounded-xl bg-warn-bg p-4 text-sm text-warn">{phase.message}</p>
-        </Screen>
-      );
+      return <LiveScanView key={phase.id} url={phase.url} deepScan={phase.deepScan} settings={settings} onReset={reset} />;
   }
 }

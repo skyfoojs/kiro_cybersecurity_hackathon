@@ -46,7 +46,7 @@ export const LocalizedText = z.object({ en: z.string(), bm: z.string() });
 export type LocalizedText = z.infer<typeof LocalizedText>;
 
 // ---------------------------------------------------------------------------
-// HTTP: POST /scan
+// Scan request (sent as the first WebSocket message, see WsScanStart)
 // ---------------------------------------------------------------------------
 
 export const ScanRequest = z
@@ -114,22 +114,6 @@ export const Verdict = z.object({
 });
 export type Verdict = z.infer<typeof Verdict>;
 
-export const ScanResponse = z.discriminatedUnion('cached', [
-  z.object({
-    cached: z.literal(false),
-    sessionId: z.string(),
-    /** What the server will ACTUALLY do (it may force false). */
-    deepScan: z.boolean(),
-  }),
-  z.object({
-    cached: z.literal(true),
-    verdict: Verdict,
-  }),
-]);
-export type ScanResponse = z.infer<typeof ScanResponse>;
-
-export const ErrorResponse = z.object({ error: z.string() });
-export type ErrorResponse = z.infer<typeof ErrorResponse>;
 
 export const HealthResponse = z.object({
   ok: z.boolean(),
@@ -321,7 +305,18 @@ export type SandboxEvent = z.infer<typeof SandboxEvent>;
 // WebSocket
 // ---------------------------------------------------------------------------
 
+/** Why a scan was refused or stopped. The client maps these to its own (translated) text. */
+export const WsErrorCode = z.enum(['invalid', 'blocked', 'rate_limited', 'busy', 'server']);
+export type WsErrorCode = z.infer<typeof WsErrorCode>;
+
+/**
+ * Server → client. Order: `started` → (hop | rule | source | frame | thought | notice)* → `verdict`, then the
+ * server closes the socket. A cached result is `started { cached: true }` → `verdict`.
+ * A refused scan is a single `error` followed by close.
+ */
 export const WsEvent = z.discriminatedUnion('type', [
+  /** `deepScan` = what the server will ACTUALLY do (it may force false). */
+  z.object({ type: z.literal('started'), deepScan: z.boolean(), cached: z.boolean() }),
   z.object({ type: z.literal('hop'), hop: Hop }),
   z.object({ type: z.literal('rule'), result: RuleResult }),
   z.object({ type: z.literal('source'), result: SourceResult }),
@@ -332,11 +327,16 @@ export const WsEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('thought'), text: z.string().max(500) }),
   z.object({ type: z.literal('notice'), text: z.string().max(500) }),
   z.object({ type: z.literal('verdict'), verdict: Verdict }),
-  z.object({ type: z.literal('error'), message: z.string().max(500) }),
+  z.object({ type: z.literal('error'), code: WsErrorCode, message: z.string().max(500) }),
 ]);
 export type WsEvent = z.infer<typeof WsEvent>;
 
-/** Client → server. Interactive mode only, safe verdict only. */
+/** Client → server, FIRST message on the socket: the scan request (the only scan input, as before). */
+export const WsScanStart = ScanRequest.extend({ type: z.literal('scan') }).strict();
+export type WsScanStart = z.infer<typeof WsScanStart>;
+export type WsScanStartInput = z.input<typeof WsScanStart>;
+
+/** Client → server after the scan started. Interactive mode only, safe verdict only. */
 export const WsInput = z.discriminatedUnion('type', [
   z
     .object({

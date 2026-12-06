@@ -1,13 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { CONFIG_DIR, FEEDS_DIR } from '../../paths';
 import { FeedFile } from './types';
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** Downloaded feeds (generated, git-ignored). */
-export const FEEDS_DIR = path.resolve(HERE, '../../../data/feeds');
+/** Downloaded feeds (generated, git-ignored; /tmp on Vercel). */
+export { FEEDS_DIR };
 /** Hand-written demo entries (same shape, source "local"). Read-only config. */
-export const LOCAL_FEED_FILE = path.resolve(HERE, '../../../config/local-feed.json');
+export const LOCAL_FEED_FILE = path.join(CONFIG_DIR, 'local-feed.json');
 
 export function feedPath(id: string): string {
   return id === 'local' ? LOCAL_FEED_FILE : path.join(FEEDS_DIR, `${id}.json`);

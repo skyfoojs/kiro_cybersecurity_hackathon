@@ -1,11 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 import type { z } from 'zod';
 import { Blocklist, BrandsConfig, RulesConfig, ScoringConfig } from '@safe-qr/shared';
 import { ruleHandlers } from './rules/index';
+import { CONFIG_DIR } from './paths';
+import path from 'node:path';
 
-const CONFIG_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../config');
 
 function load<T extends z.ZodType>(file: string, schema: T): z.infer<T> {
   const full = path.join(CONFIG_DIR, file);

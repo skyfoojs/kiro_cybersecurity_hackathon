@@ -11,7 +11,7 @@ import type { RuleContext } from './rules/types';
 import { createSandbox, destroySandbox } from './sandbox/pool';
 import { startBrowser, type BrowserSession } from './sandbox/run';
 import { score, type LlmOutcome, type ValidatorOutcome } from './scoring';
-import type { Session } from './security/sessions';
+import type { SandboxCredentials } from './sandbox/pool';
 import { checkSources } from './sources/index';
 
 /** New hosts in the chain that also go to third-party APIs (beyond the input URL), to avoid hammering them. */
@@ -27,7 +27,10 @@ function httpUrls(urls: string[]): URL[] {
  * R1 ∥ S always; sandbox → R2 → LLM only when session.deepScan.
  * Streams every intermediate result via `emit`. Always resolves with a verdict (fail closed).
  */
-export async function runPipeline(session: Session, emit: (e: WsEvent) => void, outerSignal: AbortSignal): Promise<{ verdict: Verdict; complete: boolean }> {
+/** One scan. `url` passed the SSRF pre-check; `deepScan` is what the server decided. */
+export type ScanJob = { url: string; deepScan: boolean; sandboxAuth: SandboxCredentials | null };
+
+export async function runPipeline(session: ScanJob, emit: (e: WsEvent) => void, outerSignal: AbortSignal): Promise<{ verdict: Verdict; complete: boolean }> {
   const signal = AbortSignal.any([outerSignal, AbortSignal.timeout(env.SCAN_TIMEOUT_MS)]);
   const rules: RuleResult[] = [];
   const sources: SourceResult[] = [];
@@ -54,7 +57,7 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
   // Boot the microVM while the quick checks run; the URL is only sent to it after the gate and R1
   // found no hard block. It is destroyed on every path below.
   const sandboxP: Promise<Sandbox | null> | null = session.deepScan
-    ? createSandbox(signal).catch((err: unknown) => {
+    ? createSandbox(signal, session.sandboxAuth).catch((err: unknown) => {
         console.error('[sandbox] create failed:', (err as Error).message);
         return null;
       })

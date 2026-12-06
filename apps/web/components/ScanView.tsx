@@ -2,7 +2,7 @@
 
 import { useRef, useState, type ReactNode } from 'react';
 import { HttpUrl, type Language, type Settings, type Verdict } from '@safe-qr/shared';
-import { useScanStream } from '@/hooks/useScanStream';
+import { useScanStream, type ScanErrorCode } from '@/hooks/useScanStream';
 import { strings } from '@/lib/i18n';
 import { BackIcon, ChevronIcon, ExternalIcon, ScanIcon } from './icons';
 import { RedirectMap } from './RedirectMap';
@@ -39,19 +39,26 @@ function DetailsToggle({ open, onToggle, lang }: { open: boolean; onToggle: () =
   );
 }
 
-/** "Open link" is the ONLY link to the scanned site, and only on a safe verdict. */
+/**
+ * "Open link" is the ONLY link to the scanned site. It is always offered (as a deliberate tap by the user),
+ * but on any verdict other than safe it is red and labelled "(unsafe)".
+ */
 function OpenLink({ verdict, lang }: { verdict: Verdict; lang: Language }) {
-  if (verdict.risk !== 'safe' || !HttpUrl.safeParse(verdict.finalUrl).success) return null;
+  if (!HttpUrl.safeParse(verdict.finalUrl).success) return null;
+  const t = strings(lang);
+  const safe = verdict.risk === 'safe';
   return (
     <a
       href={verdict.finalUrl}
       target="_blank"
       rel="noopener noreferrer"
       referrerPolicy="no-referrer"
-      className="flex h-[52px] w-full items-center justify-center gap-2 rounded-xl bg-accent text-[15px] font-semibold text-ink hover:bg-accent-dark"
+      className={`flex min-h-[54px] w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold transition ${
+        safe ? 'bg-accent text-ink hover:bg-accent-dark' : 'bg-bad text-white hover:bg-[#6f2420]'
+      }`}
     >
       <ExternalIcon />
-      {strings(lang).openLink}
+      {safe ? t.openLink : t.openLinkUnsafe}
     </a>
   );
 }
@@ -70,21 +77,27 @@ function ResultActions({
   onReset: () => void;
 }) {
   const t = strings(lang);
-  const safe = verdict.risk === 'safe' && HttpUrl.safeParse(verdict.finalUrl).success;
+  const safe = verdict.risk === 'safe';
   return (
     <>
       <DetailsToggle open={open} onToggle={onToggle} lang={lang} />
-      <OpenLink verdict={verdict} lang={lang} />
       {safe ? (
-        <SecondaryButton onClick={onReset}>
-          <ScanIcon />
-          {t.checkAnother}
-        </SecondaryButton>
+        <>
+          <OpenLink verdict={verdict} lang={lang} />
+          <SecondaryButton onClick={onReset}>
+            <ScanIcon />
+            {t.checkAnother}
+          </SecondaryButton>
+        </>
       ) : (
-        <PrimaryButton onClick={onReset}>
-          <ScanIcon />
-          {t.checkAnother}
-        </PrimaryButton>
+        <>
+          {/* The safe action comes first; the red "(unsafe)" link is still there if the user insists. */}
+          <PrimaryButton onClick={onReset}>
+            <ScanIcon />
+            {t.checkAnother}
+          </PrimaryButton>
+          <OpenLink verdict={verdict} lang={lang} />
+        </>
       )}
     </>
   );
@@ -94,15 +107,17 @@ function Panel({ children }: { children: ReactNode }) {
   return <div className="mt-5 space-y-3">{children}</div>;
 }
 
-/** Live scan: "Checking…" until the verdict arrives, then the verdict. Details hold everything technical. */
+/**
+ * One scan over one WebSocket: "Checking…" until the verdict arrives, then the verdict.
+ * Details hold everything technical. A cached result arrives on the same socket; a refused scan
+ * (invalid, blocked, rate-limited, busy) shows its message with a way back.
+ */
 export function LiveScanView({
-  sessionId,
   url,
   deepScan,
   settings,
   onReset,
 }: {
-  sessionId: string;
   url: string;
   deepScan: boolean;
   settings: Settings;
@@ -112,21 +127,46 @@ export function LiveScanView({
   const t = strings(lang);
   const [open, setOpen] = useState(false);
   const frameSink = useRef<FrameSink | null>(null);
-  const stream = useScanStream(sessionId, (data) => frameSink.current?.(data));
-  const { verdict } = stream;
+  const stream = useScanStream({ url, deepScan }, (data) => frameSink.current?.(data));
+  const { verdict, started } = stream;
+  const cached = started?.cached ?? false;
+  // What the server actually does (it may force a quick check); until it answers, what was asked for.
+  const deepActive = started ? started.deepScan && !cached : deepScan;
 
-  const errorText = stream.error
-    ? stream.error === 'connection'
-      ? t.errors.connection
-      : t.errors.generic
-    : null;
+  const errorTextFor: Record<ScanErrorCode, string> = {
+    network: t.errors.network,
+    connection: t.errors.connection,
+    invalid: t.errors.invalid,
+    blocked: t.errors.blocked,
+    rate_limited: t.errors.rateLimited,
+    busy: t.errors.busy,
+    server: t.errors.generic,
+  };
+  const errorText = stream.error ? errorTextFor[stream.error] : null;
+
+  // Refused before it started (or the server was unreachable): nothing was checked.
+  if (stream.error && !started && !verdict) {
+    return (
+      <Screen
+        actions={
+          <SecondaryButton onClick={onReset}>
+            <ScanIcon />
+            {t.scanAnother}
+          </SecondaryButton>
+        }
+        center
+      >
+        <p className="rounded-xl bg-warn-bg p-4 text-sm text-warn">{errorText}</p>
+      </Screen>
+    );
+  }
 
   // The sandbox canvas stays mounted (just hidden) so frames keep drawing while details are closed.
   const technical = (
     <div className={open ? '' : 'hidden'}>
       <Panel>
         {verdict && <RiskScore verdict={verdict} lang={lang} />}
-        {deepScan && (
+        {deepActive && (
           <SandboxScreen
             lang={lang}
             ended={Boolean(verdict)}
@@ -135,16 +175,18 @@ export function LiveScanView({
             onInput={stream.send}
           />
         )}
-        <RedirectMap hops={stream.hops} lang={lang} finalUrl={verdict?.finalUrl} />
-        <ScanActivity
-          rules={stream.rules}
-          sources={stream.sources}
-          thoughts={stream.thoughts}
-          notices={stream.notices}
-          deepScan={deepScan}
-          finished={Boolean(verdict)}
-          lang={lang}
-        />
+        <RedirectMap hops={stream.hops.length > 0 ? stream.hops : (verdict?.hops ?? [])} lang={lang} finalUrl={verdict?.finalUrl} />
+        {!cached && (
+          <ScanActivity
+            rules={stream.rules}
+            sources={stream.sources}
+            thoughts={stream.thoughts}
+            notices={stream.notices}
+            deepScan={deepActive}
+            finished={Boolean(verdict)}
+            lang={lang}
+          />
+        )}
       </Panel>
     </div>
   );
@@ -180,24 +222,8 @@ export function LiveScanView({
 
   return (
     <Screen actions={<ResultActions verdict={verdict} lang={lang} open={open} onToggle={() => setOpen((v) => !v)} onReset={onReset} />}>
-      <VerdictCard verdict={verdict} lang={lang} />
+      <VerdictCard verdict={verdict} lang={lang} cached={cached} />
       {technical}
-    </Screen>
-  );
-}
-
-export function CachedScanView({ verdict, settings, onReset }: { verdict: Verdict; settings: Settings; onReset: () => void }) {
-  const lang = settings.language;
-  const [open, setOpen] = useState(false);
-  return (
-    <Screen actions={<ResultActions verdict={verdict} lang={lang} open={open} onToggle={() => setOpen((v) => !v)} onReset={onReset} />}>
-      <VerdictCard verdict={verdict} lang={lang} cached />
-      {open && (
-        <Panel>
-          <RiskScore verdict={verdict} lang={lang} />
-          <RedirectMap hops={verdict.hops} lang={lang} finalUrl={verdict.finalUrl} />
-        </Panel>
-      )}
     </Screen>
   );
 }

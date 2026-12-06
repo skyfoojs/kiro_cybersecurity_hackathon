@@ -38,7 +38,7 @@ export async function reviewFacts(input: ValidateInput, deps: ValidateDeps = {})
       body: JSON.stringify({
         model: env.VALIDATOR_MODEL,
         temperature: 0,
-        max_tokens: 200,
+        max_tokens: env.VALIDATOR_MAX_TOKENS,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: VALIDATOR_SYSTEM_PROMPT },
