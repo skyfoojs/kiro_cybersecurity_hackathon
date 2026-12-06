@@ -57,6 +57,9 @@ const Env = z.object({
   /** How long to wait for a submitted URL's analysis (VirusTotal usually needs 15-30 s). */
   VIRUSTOTAL_WAIT_MS: z.coerce.number().int().min(5_000).max(60_000).default(25_000),
   GSB_API_KEY: optionalKey,
+  /** abuse.ch Auth-Key (https://auth.abuse.ch/), used by URLhaus. */
+  URLHAUS_API_KEY: optionalKey,
+  /** urlscan.io (optional source, not implemented yet). */
   URLSCAN_API_KEY: optionalKey,
   // Vercel Sandbox. Either an OIDC token (`vercel env pull`, or automatic on Vercel)
   // or an access token + team + project. API process only, never passed into a sandbox.
