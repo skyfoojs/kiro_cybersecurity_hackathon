@@ -1,11 +1,26 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { WsEvent, WsInput, type Hop, type RuleResult, type SourceResult, type SourceStatus, type Verdict } from '@safe-qr/shared';
+import {
+  WsEvent,
+  WsInput,
+  WsScanStart,
+  type Hop,
+  type RuleResult,
+  type SourceResult,
+  type SourceStatus,
+  type Verdict,
+  type WsErrorCode,
+} from '@safe-qr/shared';
 import { streamUrl } from '@/lib/api';
+
+/** `network` = never connected / refused before the scan started; `connection` = dropped mid-scan. */
+export type ScanErrorCode = WsErrorCode | 'network' | 'connection';
 
 export type ScanStreamState = {
   status: 'connecting' | 'open' | 'closed';
+  /** What the server will actually do; null until it accepts the scan. */
+  started: { deepScan: boolean; cached: boolean } | null;
   hops: Hop[];
   rules: RuleResult[];
   /** Worst result per source name (a source may report once per host in the chain). */
@@ -13,11 +28,12 @@ export type ScanStreamState = {
   thoughts: string[];
   notices: string[];
   verdict: Verdict | null;
-  error: string | null;
+  error: ScanErrorCode | null;
 };
 
 const INITIAL: ScanStreamState = {
   status: 'connecting',
+  started: null,
   hops: [],
   rules: [],
   sources: [],
@@ -37,27 +53,36 @@ function mergeSource(list: SourceResult[], next: SourceResult): SourceResult[] {
 }
 
 /**
- * Opens WS /stream for a session and folds events into state.
- * Frames go to `onFrame` (drawn straight onto a canvas), not into React state.
+ * One WebSocket = one scan: connect, send the scan request as the first message, fold the
+ * streamed events into state. Frames go to `onFrame` (drawn straight onto a canvas), not React state.
  */
-export function useScanStream(sessionId: string | null, onFrame: (jpegBase64: string) => void) {
+export function useScanStream(request: { url: string; deepScan: boolean }, onFrame: (jpegBase64: string) => void) {
   const [state, setState] = useState<ScanStreamState>(INITIAL);
   const wsRef = useRef<WebSocket | null>(null);
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
+  const { url, deepScan } = request;
 
   useEffect(() => {
-    if (!sessionId) return;
     setState(INITIAL);
     let ws: WebSocket | null = null;
     let gotVerdict = false;
+    let gotStarted = false;
+    let gotError = false;
 
-    // Sessions are single-use. Deferring the connect means React Strict Mode's
-    // mount → unmount → mount in dev opens only one socket.
+    // Deferred so React Strict Mode's mount → unmount → mount in dev opens only one socket (one scan).
     const timer = window.setTimeout(() => {
-      ws = new WebSocket(streamUrl(sessionId));
+      try {
+        ws = new WebSocket(streamUrl());
+      } catch {
+        setState((s) => ({ ...s, status: 'closed', error: 'network' }));
+        return;
+      }
       wsRef.current = ws;
-      ws.onopen = () => setState((s) => ({ ...s, status: 'open' }));
+      ws.onopen = () => {
+        setState((s) => ({ ...s, status: 'open' }));
+        ws?.send(JSON.stringify(WsScanStart.parse({ type: 'scan', url, deepScan })));
+      };
       ws.onmessage = (msg) => {
         let raw: unknown;
         try {
@@ -70,8 +95,12 @@ export function useScanStream(sessionId: string | null, onFrame: (jpegBase64: st
         const e = parsed.data;
         if (e.type === 'frame') return onFrameRef.current(e.data);
         if (e.type === 'verdict') gotVerdict = true;
+        if (e.type === 'started') gotStarted = true;
+        if (e.type === 'error') gotError = true;
         setState((s) => {
           switch (e.type) {
+            case 'started':
+              return { ...s, started: { deepScan: e.deepScan, cached: e.cached } };
             case 'hop':
               return { ...s, hops: [...s.hops.filter((h) => h.index !== e.hop.index), e.hop] };
             case 'rule':
@@ -85,12 +114,16 @@ export function useScanStream(sessionId: string | null, onFrame: (jpegBase64: st
             case 'verdict':
               return { ...s, verdict: e.verdict };
             case 'error':
-              return { ...s, error: e.message };
+              return { ...s, error: e.code };
           }
         });
       };
       ws.onclose = () => {
-        setState((s) => ({ ...s, status: 'closed', error: gotVerdict ? s.error : (s.error ?? 'connection') }));
+        setState((s) => ({
+          ...s,
+          status: 'closed',
+          error: gotVerdict || gotError ? s.error : gotStarted ? 'connection' : 'network',
+        }));
       };
     }, 0);
 
@@ -99,7 +132,7 @@ export function useScanStream(sessionId: string | null, onFrame: (jpegBase64: st
       ws?.close();
       wsRef.current = null;
     };
-  }, [sessionId]);
+  }, [url, deepScan]);
 
   const send = useCallback((input: WsInput) => {
     const parsed = WsInput.safeParse(input);

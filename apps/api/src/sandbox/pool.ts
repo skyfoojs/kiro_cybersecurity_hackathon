@@ -1,6 +1,8 @@
 import { Sandbox, type NetworkPolicy } from '@vercel/sandbox';
 import { BLOCKED_IPV4_RANGES } from '@safe-qr/shared';
+import { z } from 'zod';
 import { env } from '../env';
+import { ON_VERCEL } from '../paths';
 
 /**
  * The browser gets 80s (scripted run ~10s + the LLM agent loop); it stops itself at 75s.
@@ -23,7 +25,28 @@ export const SANDBOX_NETWORK_POLICY: NetworkPolicy = {
   },
 };
 
-type Credentials = { token: string; teamId: string; projectId: string };
+export type SandboxCredentials = { token: string; teamId: string; projectId: string };
+type Credentials = SandboxCredentials;
+
+const OidcClaims = z.object({ owner_id: z.string().min(1), project_id: z.string().min(1) });
+
+/**
+ * On Vercel the proxy hands each request this project's short-lived OIDC token in
+ * `x-vercel-oidc-token`. Captured at WebSocket upgrade time and passed explicitly, because the SDK's
+ * own lookup relies on request context that a long-lived socket's message handlers don't have.
+ * The claims are only used to address the API; Vercel verifies the token itself.
+ */
+export function authFromOidcToken(token: string | undefined): SandboxCredentials | null {
+  if (!ON_VERCEL || !token) return null;
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return null;
+    const claims = OidcClaims.safeParse(JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')));
+    return claims.success ? { token, teamId: claims.data.owner_id, projectId: claims.data.project_id } : null;
+  } catch {
+    return null;
+  }
+}
 
 function accessTokenCredentials(): Credentials | null {
   if (env.VERCEL_TOKEN && env.VERCEL_TEAM_ID && env.VERCEL_PROJECT_ID) {
@@ -32,9 +55,12 @@ function accessTokenCredentials(): Credentials | null {
   return null;
 }
 
-/** Deep scan is possible when an image is configured and the API has Vercel credentials (the SDK reads VERCEL_OIDC_TOKEN itself). */
+/**
+ * Deep scan is possible when an image is configured and the API has Vercel credentials:
+ * on Vercel (per-request OIDC token), an access token, or a local VERCEL_OIDC_TOKEN (the SDK reads it itself).
+ */
 export async function isAvailable(): Promise<boolean> {
-  return Boolean(env.SANDBOX_IMAGE) && (Boolean(env.VERCEL_OIDC_TOKEN) || accessTokenCredentials() !== null);
+  return Boolean(env.SANDBOX_IMAGE) && (ON_VERCEL || Boolean(env.VERCEL_OIDC_TOKEN) || accessTokenCredentials() !== null);
 }
 
 /**
@@ -44,8 +70,8 @@ export async function isAvailable(): Promise<boolean> {
  * - no env, no ports, no drives, no Vercel-managed credentials → nothing to steal, nothing exposed
  * - firewall: public internet only
  */
-export async function createSandbox(signal: AbortSignal): Promise<Sandbox> {
-  const creds = accessTokenCredentials();
+export async function createSandbox(signal: AbortSignal, requestAuth: SandboxCredentials | null = null): Promise<Sandbox> {
+  const creds = accessTokenCredentials() ?? requestAuth;
   if (!env.SANDBOX_IMAGE) throw new Error('SANDBOX_IMAGE is not set');
   return Sandbox.create({
     image: env.SANDBOX_IMAGE,

@@ -1,0 +1,11 @@
+# Never upload local secrets or machine state with `vercel deploy` (both projects deploy from the repo root).
+.env
+.env.*
+!.env.example
+.vercel
+**/node_modules
+**/.next
+apps/api/data
+apps/api/dist
+recordings
+*.webm

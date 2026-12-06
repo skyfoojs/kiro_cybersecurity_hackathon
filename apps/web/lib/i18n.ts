@@ -44,6 +44,7 @@ const en = {
   clearHistory: 'Clear history',
   errors: {
     network: 'Cannot reach the SafeQR server.',
+    busy: 'SafeQR is busy right now. Try again in a moment.',
     rateLimited: 'Too many scans. Wait a minute and try again.',
     blocked: 'This link cannot be scanned. It may point to a private or internal address.',
     invalid: 'That does not look like a valid link.',
@@ -110,6 +111,7 @@ const bm: Strings = {
   clearHistory: 'Padam sejarah',
   errors: {
     network: 'Tidak dapat menghubungi pelayan SafeQR.',
+    busy: 'SafeQR sedang sibuk. Cuba lagi sebentar lagi.',
     rateLimited: 'Terlalu banyak imbasan. Tunggu seminit dan cuba lagi.',
     blocked: 'Pautan ini tidak boleh diimbas. Ia mungkin menghala ke alamat dalaman.',
     invalid: 'Itu bukan pautan yang sah.',

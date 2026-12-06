@@ -7,7 +7,16 @@ const optionalKey = z
 
 const Env = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
-  WEB_ORIGIN: z.string().url().default('http://localhost:3000'),
+  /** Comma-separated exact origins allowed for CORS and the WS Origin check, e.g. "http://localhost:3000,https://app.vercel.app". */
+  WEB_ORIGIN: z
+    .string()
+    .default('http://localhost:3000')
+    .transform((v) => v.split(',').map((o) => o.trim().replace(/\/+$/, '')).filter(Boolean))
+    .pipe(
+      z
+        .array(z.string().url().refine((o) => new URL(o).origin === o, 'must be a bare origin like https://example.com (no path)'))
+        .min(1),
+    ),
   MAX_ACTIVE_SCANS: z.coerce.number().int().positive().default(5),
   /** Whole scan incl. the deep scan's LLM agent loop. */
   SCAN_TIMEOUT_MS: z.coerce.number().int().positive().default(90_000),
@@ -37,6 +46,8 @@ const Env = z.object({
   VALIDATOR_BASE_URL: z.string().url().default('https://api.openai.com/v1'),
   VALIDATOR_MODEL: z.string().default('gpt-4o-mini'),
   VALIDATOR_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  /** Reasoning models spend part of this on hidden thinking; too low = empty reply (scored as no review). */
+  VALIDATOR_MAX_TOKENS: z.coerce.number().int().min(100).max(8_000).default(1_500),
   VIRUSTOTAL_API_KEY: optionalKey,
   GSB_API_KEY: optionalKey,
   URLSCAN_API_KEY: optionalKey,

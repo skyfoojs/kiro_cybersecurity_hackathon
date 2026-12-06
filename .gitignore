@@ -22,3 +22,6 @@ npm-debug.log*
 # Vercel CLI (`vercel env pull` writes .env.local, covered above)
 .vercel/
 .env*
+
+# API build output (Vercel bundle)
+apps/api/dist/
