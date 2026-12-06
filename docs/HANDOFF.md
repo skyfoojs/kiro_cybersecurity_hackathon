@@ -590,7 +590,7 @@ How the sandbox logs in on Vercel: the edge passes the API project's OIDC token 
 
 What changes on serverless, and is acceptable for now:
 - Cache, rate limit and `MAX_ACTIVE_SCANS` are **per instance**. Add a Vercel Firewall rate-limit rule for `/stream`.
-- Threat feeds are downloaded into `/tmp` per instance at cold start (then hourly while it lives). Until the first download finishes, feed lookups answer "unknown", never "clean".
+- Threat feeds: `npm run build:vercel` first downloads a snapshot (`npm run feeds:bake` → `data/feeds-baked/`, shipped with the function), so a cold instance has feeds immediately. Each instance then downloads fresh copies into `/tmp` at start and hourly, and lookups switch to those. If the build-time download fails the build continues, and lookups answer "unknown" (never "clean") until the runtime download lands. The snapshot goes stale after 7 days without a redeploy only if runtime downloads also keep failing.
 - A WebSocket closes when the function reaches `maxDuration` (300 s); scans are capped at `SCAN_TIMEOUT_MS` (90 s).
 
 After a new sandbox image push: update `SANDBOX_IMAGE` in the API project (team-scoped form above) and redeploy it.

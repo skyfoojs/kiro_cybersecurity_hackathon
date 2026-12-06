@@ -114,7 +114,13 @@ export function LiveScanView({
   const t = strings(lang);
   const [open, setOpen] = useState(false);
   const frameSink = useRef<FrameSink | null>(null);
-  const stream = useScanStream({ url, deepScan }, (data) => frameSink.current?.(data));
+  // Frames arrive whether or not the sandbox screen is mounted right now (details closed, or the
+  // "Checking…" → verdict screen switch remounts it). Keep the latest so it can be shown on mount.
+  const lastFrame = useRef<string | null>(null);
+  const stream = useScanStream({ url, deepScan }, (data) => {
+    lastFrame.current = data;
+    frameSink.current?.(data);
+  });
   const { verdict, started } = stream;
   const cached = started?.cached ?? false;
   // What the server actually does (it may force a quick check); until it answers, what was asked for.
@@ -158,6 +164,8 @@ export function LiveScanView({
             lang={lang}
             interactive={settings.interactive && verdict?.risk === 'safe'}
             frameSink={frameSink}
+            lastFrame={lastFrame}
+            finished={stream.status === 'closed'}
             onInput={stream.send}
           />
         )}

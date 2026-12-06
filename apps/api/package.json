@@ -10,7 +10,8 @@
     "feeds:sync": "tsx src/sources/feeds/cli.ts",
     "feeds:status": "tsx src/sources/feeds/cli.ts status",
     "test": "tsx --test \"test/**/*.test.ts\"",
-    "build:vercel": "esbuild src/app.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/app.mjs --external:express --external:ws --banner:js=\"import { createRequire as __safeqrCreateRequire } from 'node:module'; const require = __safeqrCreateRequire(import.meta.url);\" --log-level=warning"
+    "build:vercel": "npm run feeds:bake && esbuild src/app.ts --bundle --platform=node --format=esm --target=node24 --outfile=dist/app.mjs --external:express --external:ws --banner:js=\"import { createRequire as __safeqrCreateRequire } from 'node:module'; const require = __safeqrCreateRequire(import.meta.url);\" --log-level=warning",
+    "feeds:bake": "SAFEQR_FEEDS_DIR=data/feeds-baked tsx src/sources/feeds/cli.ts --force || echo \"[feeds] snapshot download failed; continuing without baked feeds (runtime sync still runs)\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

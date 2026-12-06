@@ -6,7 +6,7 @@
   "functions": {
     "api/server.mjs": {
       "maxDuration": 300,
-      "includeFiles": "{config/**,src/rules/data/**}"
+      "includeFiles": "{config/**,src/rules/data/**,data/feeds-baked/**}"
     }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/server" }]

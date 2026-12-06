@@ -22,6 +22,8 @@ export function SandboxScreen({
   lang,
   interactive,
   frameSink,
+  lastFrame,
+  finished,
   onInput,
 }: {
   domain: string;
@@ -29,6 +31,10 @@ export function SandboxScreen({
   /** Only true when settings allow it AND the verdict is safe. */
   interactive: boolean;
   frameSink: RefObject<FrameSink | null>;
+  /** Latest frame of this scan, kept by the parent: drawn on mount, so a remounted screen isn't blank. */
+  lastFrame: RefObject<string | null>;
+  /** The scan is over: no more frames will come. */
+  finished: boolean;
   onInput: (input: WsInput) => void;
 }) {
   const t = strings(lang);
@@ -52,10 +58,12 @@ export function SandboxScreen({
           drawing = false;
         });
     };
+    // Mounted mid-scan or after it (details opened late, or the verdict screen): show the latest frame now.
+    if (lastFrame.current) frameSink.current(lastFrame.current);
     return () => {
       frameSink.current = null;
     };
-  }, [frameSink]);
+  }, [frameSink, lastFrame]);
 
   const toRemote = (e: MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -97,7 +105,7 @@ export function SandboxScreen({
         />
         {!hasFrame && (
           <div className="absolute inset-0 grid place-items-center text-sm text-muted">
-            <span className="animate-pulse">{t.waitingForSandbox}</span>
+            {finished ? <span>{t.noLiveView}</span> : <span className="animate-pulse">{t.waitingForSandbox}</span>}
           </div>
         )}
       </div>
