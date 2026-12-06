@@ -29,6 +29,24 @@ jobs:
     env:
       IMAGE: vcr.vercel.com/${{ vars.VCR_TEAM_SLUG }}/${{ vars.VCR_PROJECT }}/safeqr-sandbox
     steps:
+      - name: Check repository settings
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          # Accept the team ID as a variable or a secret (it isn't sensitive, but either works).
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID || secrets.VERCEL_TEAM_ID }}
+          VCR_TEAM_SLUG: ${{ vars.VCR_TEAM_SLUG }}
+          VCR_PROJECT: ${{ vars.VCR_PROJECT }}
+        run: |
+          missing=""
+          [ -n "$VERCEL_TOKEN" ]   || missing="$missing secret:VERCEL_TOKEN"
+          [ -n "$VERCEL_TEAM_ID" ] || missing="$missing variable:VERCEL_TEAM_ID"
+          [ -n "$VCR_TEAM_SLUG" ]  || missing="$missing variable:VCR_TEAM_SLUG"
+          [ -n "$VCR_PROJECT" ]    || missing="$missing variable:VCR_PROJECT"
+          if [ -n "$missing" ]; then
+            echo "::error::Missing repository settings:$missing (Settings → Secrets and variables → Actions)"
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       - uses: docker/setup-buildx-action@v4
@@ -36,7 +54,7 @@ jobs:
       - name: Log in to Vercel Container Registry
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID }}
+          VERCEL_TEAM_ID: ${{ vars.VERCEL_TEAM_ID || secrets.VERCEL_TEAM_ID }}
         run: printf '%s' "$VERCEL_TOKEN" | docker login vcr.vercel.com --username "$VERCEL_TEAM_ID" --password-stdin
 
       - name: Build and push (linux/amd64, zstd)
