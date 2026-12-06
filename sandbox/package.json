@@ -1,0 +1,14 @@
+{
+  "name": "safeqr-sandbox",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Throwaway Playwright browser. Playwright version MUST match the Dockerfile image tag.",
+  "scripts": {
+    "start": "tsx browser-server.ts"
+  },
+  "dependencies": {
+    "playwright": "1.65.2",
+    "tsx": "^4.23.15"
+  }
+}

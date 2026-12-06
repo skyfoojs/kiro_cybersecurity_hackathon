@@ -1,0 +1,59 @@
+# CLAUDE.md: SafeQR
+
+You are working on **SafeQR**, a 7-hour hackathon project: a web app that scans QR codes **without opening them**, checks the URL (rules + threat-intel + an optional AI sandbox) and shows the page inside a **sandboxed screen in the app** so the user's device never touches it. Full spec: `HANDOFF.md`. Read it before large changes.
+
+## Repo map
+- `apps/web`: Next.js (App Router) + Tailwind. A **mobile app UI** (phone-width shell, bars on both sides on desktop), QR decode, settings (localStorage), sandbox screen (canvas), verdict UI.
+- `apps/api`: Node + TypeScript + Express + `ws`. Orchestrator, rules engine, sources, sandbox control, LLM, scoring.
+- `apps/api/config/*.json`: **all rules, brands, blocklist and scoring config.** No database.
+- `packages/shared`: zod schemas + TS types for every HTTP/WS contract and for settings. **Change contracts here first**, then update both apps.
+- `sandbox/`: Playwright browser container image.
+- `demo/sus-demo-site`: fictional "Bank Kenari" phishing test target (ports 5001/5002).
+
+## Commands
+- `npm install`: install all workspaces
+- `npm run dev`: web (:3000) + api (:4000)
+- `npm run demo`: demo phishing site
+- `npm run typecheck`: must pass before you say you're done
+- `npm run sandbox:build`: build the sandbox image
+
+## Conventions
+- TypeScript strict everywhere. No `any`. Use `unknown` + zod at every boundary (HTTP body, WS message, JSON config, LLM output, localStorage, third-party API responses).
+- Shared types come from `@safe-qr/shared`. Never redefine a contract locally.
+- Rules: **definition in `config/rules.json`, logic in `src/rules/<id>.ts`**, registered in `src/rules/index.ts`. Never hard-code weights, thresholds, lists or user-facing text in code; read them from the rule's `params`/`label`.
+- Sources: one file per source in `src/sources/`, each exporting `checkUrl(url): Promise<SourceResult>`.
+- Config JSON is read-only at runtime and validated with zod at startup. Invalid config = crash on boot.
+- No database, no ORM. State = in-memory `Map`s (sessions, cache) + optional append-only `data/scans.jsonl`.
+- Frontend settings live in localStorage key `safeqr:settings` via `lib/settings.ts` (zod-validated, try/catch, defaults on failure). Use the `useSettings` hook; don't touch localStorage elsewhere.
+- User-facing text supports `en` and `bm`.
+- **UI is always a mobile app, even on a laptop.** Every page renders inside `AppShell`: a centred column `max-w-[430px] min-h-dvh` on a dark full-screen background (the side bars). Design single-column and mobile-first only; never add desktop breakpoints that widen the layout or add side panels. Sheets, toasts and modals open **inside the shell**, not across the full window. Use `100dvh` and safe-area insets. Test at 390px wide and on a 1440px laptop (it should look identical, just with bars).
+- Keep files small and boring. This is a hackathon: prefer working over clever.
+
+## 🔒 Security invariants: NEVER break these
+1. **The LLM never decides safety.** It only returns the `LlmExtract` fact schema. It never outputs a risk level, and its signals can only ADD points in scoring.
+2. **Fail closed.** Timeout, error or invalid output → "unknown"/"suspicious", never "clean"/"safe".
+3. **Unknown ≠ safe.** Missing data never lowers a score. Deep Scan off → verdict mode is `"quick"` and labelled as such.
+4. **The suspicious URL is never loaded in the user's browser.** The web app only draws JPEG frames on a `<canvas>` in `SandboxScreen`: no iframe, no `window.open`, no `<a href>` except the "Open for real" button on a **safe** verdict.
+5. **QR output is a plain string.** Only `http(s)` goes to the API; `WIFI:`, `sms:`, `tel:`, `intent:` etc. show a warning.
+6. **SSRF:** block private/loopback/link-local/metadata IPs at DNS-resolve time, before the scan **and** on every request inside the sandbox. `DEMO_ALLOW_HOSTS` is a dev-only bypass.
+7. **Secrets only in the API process.** Never in `apps/web`, never in `NEXT_PUBLIC_*`, never in sandbox containers, never in localStorage.
+8. **Never mount `docker.sock` into the sandbox.** Sandbox containers use hard-coded hardened options (see HANDOFF §7.3). Never build shell commands from user input.
+9. **Untrusted page content** goes to the LLM wrapped in `<untrusted_page>` and visible-only. Hidden text and injection attempts are evidence (R-HIDDEN, R-INJECT).
+10. **Render untrusted text as text.** Never `dangerouslySetInnerHTML` for page text, LLM output or source details.
+11. The only client inputs the API accepts are `{ url, deepScan }` and, in interactive mode, `tap`/`scroll`. All are zod-validated and rate-limited.
+
+If a task seems to need breaking one of these, stop and ask.
+
+## Pipeline (api)
+`POST /scan` → validate → cache check → create session → run **R1 ∥ S** (always) and, if `deepScan`, **sandbox → R2 page facts → LLM extract** → `scoring.ts` (from `scoring.json`) → `verdict` event. Stream every intermediate result over WS as it arrives.
+
+## Testing
+- Use `demo/sus-demo-site`. Expected: QR entry `http://localhost:5002/s/kenari-parking` → 4 hops → 🚨 phishing (deep) and at least ⚠️ (quick, thanks to `blocklist.json`). `http://localhost:5001` → ✅.
+- When you add a rule, add a case for it to the demo site, or note in the PR which sample triggers it.
+- Never test against real third-party phishing sites or real brands.
+
+## Don't
+- Don't add a database, auth system, or state library unless asked.
+- Don't add new dependencies without saying why.
+- Don't let the LLM call free-form `goto` or type into pages.
+- Don't clone real brands' pages for testing.

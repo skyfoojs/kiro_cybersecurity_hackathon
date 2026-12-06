@@ -1,0 +1,50 @@
+# Local dev is normally `npm run dev` + `npm run demo`. This file is for running the stack in Docker.
+services:
+  api:
+    image: node:24-alpine
+    working_dir: /repo
+    # Separate node_modules volume: the host's (macOS) esbuild binary won't run in Linux.
+    command: sh -c "npm install --no-audit --no-fund && npm run dev:api"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      WEB_ORIGIN: http://localhost:3000
+    ports:
+      - "4000:4000"
+    volumes:
+      - .:/repo
+      - /repo/node_modules
+      # ONLY the API gets the Docker socket (to start sandbox containers). Never the sandbox.
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks: [default]
+
+  # Build-only: `docker compose --profile build build sandbox` (or `npm run sandbox:build`).
+  # The API starts throwaway containers from this image itself, on sandbox-net.
+  sandbox:
+    build: ./sandbox
+    image: safeqr-sandbox:latest
+    profiles: [build]
+    networks: [sandbox-net]
+
+  demo:
+    image: node:24-alpine
+    working_dir: /demo
+    command: sh -c "npm install && npm start"
+    volumes:
+      - ./demo/sus-demo-site:/demo
+    ports:
+      - "5001:5001"
+      - "5002:5002"
+    networks: [default]
+
+networks:
+  default: {}
+  # Internet-only network for sandbox containers. Docker alone can't block private ranges:
+  # add host firewall rules (e.g. DOCKER-USER chain) dropping RFC1918/link-local/metadata from
+  # this bridge. The Playwright route guard inside the sandbox is the second layer.
+  sandbox-net:
+    name: sandbox-net
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_icc: "false"

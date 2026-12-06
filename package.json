@@ -1,0 +1,21 @@
+{
+  "name": "safe-qr",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "concurrently -n web,api -c cyan,magenta \"npm:dev:web\" \"npm:dev:api\"",
+    "dev:web": "npm run dev -w @safe-qr/web",
+    "dev:api": "npm run dev -w @safe-qr/api",
+    "demo": "npm --prefix demo/sus-demo-site start",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "sandbox:build": "docker build -t safeqr-sandbox:latest sandbox"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0",
+    "typescript": "^5.9.3"
+  }
+}
