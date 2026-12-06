@@ -2,20 +2,28 @@
  * Runs INSIDE a throwaway Vercel Sandbox microVM. Untrusted zone: it holds no secrets.
  *
  * Protocol (JSON lines):
- *   stdin  ← one SandboxCommand { type: 'start', url, blockedRanges }
- *   stdout → SandboxEvent: 'frame' (live JPEG), 'screenshot', 'facts', 'error'
+ *   stdin  ← SandboxCommand: one 'start' { url, blockedRanges }, then (after 'facts') optional
+ *            READ-ONLY 'action's for the LLM agent loop (scroll / screenshot / find_inputs), then 'done'
+ *   stdout → SandboxEvent: 'frame' (live JPEG), 'screenshot', 'facts', 'action_result', 'error'
  *
- * Scripted only: load the URL → let redirects settle → scroll → outline risky inputs →
- * collect PageFacts. No typing, no free-form navigation. Downloads blocked, permissions denied.
+ * 1. Scripted run: load the URL → let redirects settle → scroll → outline risky inputs → send facts.
+ * 2. Agent loop: answer actions one at a time until 'done', stdin closes, the idle timeout or the
+ *    action cap. There is no goto, click or type: any other command ends the session with an error.
+ * Downloads blocked, permissions denied.
  */
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import readline from 'node:readline';
 import { chromium, devices, type CDPSession, type Page } from 'playwright';
 // Type-only: erased at runtime, so the image doesn't need @safe-qr/shared.
-import type { HopKind, PageFacts, SandboxCommand, SandboxEvent } from '@safe-qr/shared';
+import type { HopKind, PageFacts, SandboxActionCommand, SandboxEvent, SandboxStartCommand } from '@safe-qr/shared';
 
-const HARD_LIMIT_MS = 55_000; // the API also kills this command at 60s
+const HARD_LIMIT_MS = 75_000; // the API also kills this command at 80s
+const ACTION_IDLE_MS = 25_000; // no command for this long (the LLM is thinking) → end the session
+const ACTIONS_DEADLINE_MS = HARD_LIMIT_MS - 8_000; // after this, actions answer ok:false so the LLM reports
+const MAX_ACTIONS = 8; // keep in sync with SANDBOX_MAX_ACTIONS in @safe-qr/shared
+const MAX_COMMAND_CHARS = 10_000;
+const SCROLL_PX = 700;
 const FRAME_INTERVAL_MS = 200; // cap: ~5 fps
 const FRAME_QUALITY = 60;
 const SETTLE_MS = 2_500;
@@ -36,6 +44,7 @@ const fail = (message: string, code = 1): never => {
   writeLine({ type: 'error', message: message.slice(0, 500) });
   process.exit(code);
 };
+const startedAt = Date.now();
 setTimeout(() => fail('hard time limit reached', 2), HARD_LIMIT_MS).unref();
 // The API went away (command killed / pipe closed): stop immediately.
 process.stdout.on('error', () => process.exit(3));
@@ -44,25 +53,90 @@ process.stdout.on('error', () => process.exit(3));
 // Input
 // ---------------------------------------------------------------------------
 
-async function readStart(): Promise<SandboxCommand> {
+/** One stdin line at a time, with a timeout. 'eof' = the API closed stdin. */
+function makeLineReader() {
   const rl = readline.createInterface({ input: process.stdin });
-  for await (const line of rl) {
-    rl.close();
-    const raw: unknown = JSON.parse(line);
-    const cmd = raw as Partial<SandboxCommand>;
-    if (cmd?.type !== 'start' || typeof cmd.url !== 'string' || !cmd.blockedRanges) break;
-    const u = new URL(cmd.url);
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') break;
-    return cmd as SandboxCommand;
+  const queue: string[] = [];
+  let ended = false;
+  let wake: (() => void) | null = null;
+  rl.on('line', (l) => {
+    queue.push(l);
+    wake?.();
+  });
+  rl.on('close', () => {
+    ended = true;
+    wake?.();
+  });
+  return async (timeoutMs: number): Promise<string | 'eof' | 'timeout'> => {
+    for (;;) {
+      const line = queue.shift();
+      if (line !== undefined) return line;
+      if (ended) return 'eof';
+      const woke = await new Promise<boolean>((resolve) => {
+        const t = setTimeout(() => {
+          wake = null;
+          resolve(false);
+        }, timeoutMs);
+        wake = () => {
+          clearTimeout(t);
+          wake = null;
+          resolve(true);
+        };
+      });
+      if (!woke) return 'timeout';
+    }
+  };
+}
+const nextLine = makeLineReader();
+
+function parseJsonObject(line: string): Record<string, unknown> | null {
+  if (line.length > MAX_COMMAND_CHARS) return null;
+  try {
+    const v: unknown = JSON.parse(line);
+    return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
   }
-  return fail('invalid start command');
+}
+
+async function readStart(): Promise<SandboxStartCommand> {
+  const line = await nextLine(HARD_LIMIT_MS);
+  const cmd = typeof line === 'string' && line !== 'eof' && line !== 'timeout' ? parseJsonObject(line) : null;
+  const ranges = cmd?.blockedRanges as { v4?: unknown; v6?: unknown } | undefined;
+  if (cmd?.type !== 'start' || typeof cmd.url !== 'string' || !Array.isArray(ranges?.v4) || !Array.isArray(ranges?.v6)) {
+    return fail('invalid start command');
+  }
+  let u: URL;
+  try {
+    u = new URL(cmd.url);
+  } catch {
+    return fail('invalid start command');
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return fail('invalid start command');
+  return cmd as unknown as SandboxStartCommand;
+}
+
+/** Only the three read-only actions (or 'done') are accepted. Anything else is a protocol violation. */
+function parseAgentCommand(line: string): SandboxActionCommand | 'done' | null {
+  const cmd = parseJsonObject(line);
+  if (!cmd) return null;
+  if (cmd.type === 'done' && Object.keys(cmd).length === 1) return 'done';
+  if (cmd.type !== 'action' || typeof cmd.id !== 'number' || !Number.isInteger(cmd.id) || cmd.id < 1 || cmd.id > 1_000) return null;
+  const keys = Object.keys(cmd).sort().join(',');
+  if (cmd.action === 'scroll' && (cmd.direction === 'up' || cmd.direction === 'down') && keys === 'action,direction,id,type') {
+    return { type: 'action', id: cmd.id, action: 'scroll', direction: cmd.direction };
+  }
+  if ((cmd.action === 'screenshot' || cmd.action === 'find_inputs') && keys === 'action,id,type') {
+    return { type: 'action', id: cmd.id, action: cmd.action };
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
 // SSRF route guard (second layer; the Vercel Sandbox firewall is the first)
 // ---------------------------------------------------------------------------
 
-function makeGuard(ranges: SandboxCommand['blockedRanges']) {
+function makeGuard(ranges: SandboxStartCommand['blockedRanges']) {
   const list = new net.BlockList();
   for (const [cidrs, family] of [[ranges.v4, 'ipv4'], [ranges.v6, 'ipv6']] as const) {
     for (const cidr of cidrs) {
@@ -145,6 +219,26 @@ const COLLECT_JS = String.raw`(() => {
     forms: [...document.forms].slice(0, 50).map((f) => ({ action: (f.action || '').slice(0, 4096), method: cut(f.method || 'get', 10) })),
     inlineScripts: [...document.querySelectorAll('script:not([src])')].slice(0, 50).map((s) => (s.textContent || '').slice(0, 20000)),
   };
+})()`;
+
+/** Visible form inputs in the CURRENT view (for the find_inputs action). */
+const FIND_INPUTS_JS = String.raw`(() => {
+  const cut = (s, n) => (s || '').trim().slice(0, n);
+  const out = [];
+  for (const i of document.querySelectorAll('input,textarea,select')) {
+    if (out.length >= 50) break;
+    const r = i.getBoundingClientRect();
+    const cs = getComputedStyle(i);
+    const inView = r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth && r.width > 1 && r.height > 1;
+    if (!inView || cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
+    if ((i.type || '').toLowerCase() === 'hidden') continue;
+    out.push({
+      type: cut((i.type || i.tagName).toLowerCase(), 50),
+      name: cut(i.getAttribute('name') || i.id || i.getAttribute('placeholder') || '', 200),
+      autocomplete: cut(i.getAttribute('autocomplete') || '', 100),
+    });
+  }
+  return out;
 })()`;
 
 const OUTLINE_RISKY_JS = String.raw`(() => {
@@ -274,14 +368,8 @@ async function main(): Promise<void> {
   await evalIsolated<number>(cdp, OUTLINE_RISKY_JS).catch(() => 0);
   await page.waitForTimeout(800);
 
-  for (const quality of [60, 40, 25]) {
-    const shot = await page.screenshot({ type: 'jpeg', quality }).catch(() => null);
-    const data = shot?.toString('base64');
-    if (data && data.length <= MAX_SCREENSHOT_CHARS) {
-      writeLine({ type: 'screenshot', data });
-      break;
-    }
-  }
+  const shot = await screenshotB64(page);
+  if (shot) writeLine({ type: 'screenshot', data: shot });
 
   const dom = await evalIsolated<Omit<PageFacts, 'finalUrl' | 'navigations' | 'requestUrls' | 'downloads'>>(cdp, COLLECT_JS);
   const navigations: { url: string; kind: HopKind }[] = pendingNavs.map((n) => ({
@@ -295,10 +383,52 @@ async function main(): Promise<void> {
     requestUrls,
     downloads,
   };
-  await cdp.send('Page.stopScreencast').catch(() => undefined);
   writeLine({ type: 'facts', facts: fitFacts(facts) });
-  log(`done: dropped ${dropped} frames`);
+
+  // Agent loop: the screencast keeps running, so the user watches the AI look around.
+  let actions = 0;
+  for (;;) {
+    const line = await nextLine(ACTION_IDLE_MS);
+    if (line === 'eof' || line === 'timeout') break;
+    const cmd = parseAgentCommand(line);
+    if (cmd === 'done') break;
+    if (!cmd) return fail('invalid command'); // never guess: no goto / click / type exists
+    actions++;
+    if (actions > MAX_ACTIONS || Date.now() - startedAt > ACTIONS_DEADLINE_MS) {
+      writeLine({ type: 'action_result', id: cmd.id, ok: false });
+      continue;
+    }
+    try {
+      if (cmd.action === 'scroll') {
+        await page.mouse.wheel(0, cmd.direction === 'down' ? SCROLL_PX : -SCROLL_PX);
+        await page.waitForTimeout(600);
+        writeLine({ type: 'action_result', id: cmd.id, ok: true });
+      } else if (cmd.action === 'screenshot') {
+        const data = await screenshotB64(page);
+        writeLine(data ? { type: 'action_result', id: cmd.id, ok: true, screenshot: data } : { type: 'action_result', id: cmd.id, ok: false });
+      } else {
+        const inputs = await evalIsolated<PageFacts['inputs']>(cdp, FIND_INPUTS_JS);
+        writeLine({ type: 'action_result', id: cmd.id, ok: true, inputs: inputs.slice(0, 50) });
+      }
+    } catch (err) {
+      log(`action ${cmd.action} failed: ${(err as Error).message.split('\n')[0]}`);
+      writeLine({ type: 'action_result', id: cmd.id, ok: false });
+    }
+  }
+
+  await cdp.send('Page.stopScreencast').catch(() => undefined);
+  log(`done: ${actions} actions, dropped ${dropped} frames`);
   await browser.close();
+}
+
+/** JPEG of the current view that fits MAX_SCREENSHOT_CHARS, or null. */
+async function screenshotB64(page: Page): Promise<string | null> {
+  for (const quality of [60, 40, 25]) {
+    const shot = await page.screenshot({ type: 'jpeg', quality }).catch(() => null);
+    const data = shot?.toString('base64');
+    if (data && data.length <= MAX_SCREENSHOT_CHARS) return data;
+  }
+  return null;
 }
 
 /** Shrink the bulkiest fields until the facts line fits MAX_FACTS_CHARS (the API drops bigger lines). */

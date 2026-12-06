@@ -4,16 +4,17 @@ import { config } from './config';
 import { env } from './env';
 import { tryParseUrl } from './hosts';
 import { extractFacts } from './llm/extract';
+import { reviewFacts } from './llm/validate';
 import { followRedirects, type RedirectResult } from './redirects';
-import { runRules } from './rules/index';
+import { GATE_RULE_IDS, runRules } from './rules/index';
 import type { RuleContext } from './rules/types';
 import { createSandbox, destroySandbox } from './sandbox/pool';
-import { runBrowser } from './sandbox/run';
-import { score, type LlmOutcome } from './scoring';
+import { startBrowser, type BrowserSession } from './sandbox/run';
+import { score, type LlmOutcome, type ValidatorOutcome } from './scoring';
 import type { Session } from './security/sessions';
 import { checkSources } from './sources/index';
 
-/** Extra hop URLs we also send to S (beyond the input URL), to avoid hammering third-party APIs. */
+/** New hosts in the chain that also go to third-party APIs (beyond the input URL), to avoid hammering them. */
 const MAX_EXTRA_SOURCE_URLS = 5;
 
 function httpUrls(urls: string[]): URL[] {
@@ -35,6 +36,7 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
   let failed = false;
   let deepFailed = false;
   let llm: LlmOutcome = { status: 'skipped' };
+  let review: ValidatorOutcome = { status: 'skipped' };
 
   const onRule = (r: RuleResult) => {
     rules.push(r);
@@ -49,7 +51,8 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
     emit({ type: 'hop', hop });
   };
 
-  // Boot the microVM while R1 ∥ S run; the URL is only sent to it after R1 found no hard block.
+  // Boot the microVM while the quick checks run; the URL is only sent to it after the gate and R1
+  // found no hard block. It is destroyed on every path below.
   const sandboxP: Promise<Sandbox | null> | null = session.deepScan
     ? createSandbox(signal).catch((err: unknown) => {
         console.error('[sandbox] create failed:', (err as Error).message);
@@ -58,8 +61,7 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
     : null;
 
   const work = async () => {
-    // S on the input URL starts right away, in parallel with the redirect walk (R1 network part).
-    const sInitial = checkSources(session.url, onSource);
+    // 1. Walk the redirect chain. Every hop is SSRF-checked before it is requested (security/ssrf.ts).
     const redirect: RedirectResult = await followRedirects(session.url, pushHop, signal);
     finalUrl = redirect.finalUrl;
     if (redirect.stop?.reason === 'error') failed = true; // unreachable is "unknown", never "safe"
@@ -71,57 +73,90 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
       hops,
       finalUrl: tryParseUrl(finalUrl) ?? new URL(session.url),
       redirectStop: redirect.stop,
+      certs: new Map(),
       brands: config.brands,
       page: null,
     };
 
-    // One extra S check per new host in the chain (the input URL's host is already being checked).
-    const seenHosts = new Set([ctx.inputUrl.host]);
-    const extra = chain
-      .filter((u) => !seenHosts.has(u.host) && seenHosts.add(u.host))
-      .slice(0, MAX_EXTRA_SOURCE_URLS);
+    // 2. Gate: R-SCHEME / R-PRIV. A hit means BLOCKED and nothing else runs (no rules, no feeds, no sandbox).
+    const isGate = (id: string) => GATE_RULE_IDS.includes(id);
+    const gate = await runRules('R1', config.rules.filter((d) => isGate(d.id)), ctx, onRule);
+    if (gate.some((r) => r.block)) return;
+
+    // 3. R1 rules ∥ feed lookup (S) on the input URL and every hop.
+    const seenHref = new Set([ctx.inputUrl.href]);
+    const seenHost = new Set([ctx.inputUrl.host]);
+    let externalChecks = 0;
+    const hopChecks = chain
+      .filter((u) => !seenHref.has(u.href))
+      .map((u) => {
+        seenHref.add(u.href);
+        // Third-party APIs (rate-limited) only see the first few new hosts; in-memory sources see every hop.
+        const newHost = !seenHost.has(u.host);
+        seenHost.add(u.host);
+        const external = newHost && externalChecks < MAX_EXTRA_SOURCE_URLS;
+        if (external) externalChecks++;
+        return checkSources(u.href, (r) => (external || r.status === 'malicious' || r.status === 'suspicious') && onSource(r), !external);
+      });
     await Promise.all([
-      runRules('R1', config.rules, ctx, onRule),
-      sInitial,
-      ...extra.map((u) => checkSources(u.href, onSource)),
+      runRules('R1', config.rules.filter((d) => !isGate(d.id)), ctx, onRule),
+      checkSources(session.url, onSource),
+      ...hopChecks,
     ]);
 
+    // 4. Deep Scan gate. Off = R2 and the LLM never run, and the verdict is labelled "quick".
     if (!sandboxP) return;
     if (rules.some((r) => r.block)) return; // blocked links are never opened, not even in the sandbox
 
+    let browser: BrowserSession | null = null;
     try {
       const sandbox = await sandboxP;
       if (!sandbox) throw new Error('no sandbox');
       emit({ type: 'thought', text: 'Opening the page in a throwaway sandbox…' });
-      const { facts, screenshot } = await runBrowser(sandbox, session.url, (data) => emit({ type: 'frame', data }), signal);
+      // Facts and every stdout line are zod-validated inside startBrowser(); invalid = throw = fail closed.
+      browser = await startBrowser(sandbox, session.url, (data) => emit({ type: 'frame', data }), signal);
+      const { facts: page, screenshot } = browser;
 
       // JS / meta-refresh redirects only a real browser sees.
-      for (const nav of facts.navigations) {
+      for (const nav of page.navigations) {
         if (nav.kind === 'js' || nav.kind === 'meta') pushHop({ index: hops.length, url: nav.url, status: null, kind: nav.kind });
       }
-      if (tryParseUrl(facts.finalUrl)) finalUrl = facts.finalUrl;
+      if (tryParseUrl(page.finalUrl)) finalUrl = page.finalUrl;
 
       emit({ type: 'thought', text: 'Checking the rendered page…' });
       const pageCtx: RuleContext = {
         ...ctx,
-        chain: httpUrls([...chain.map((u) => u.href), ...facts.navigations.map((n) => n.url), facts.finalUrl]),
+        chain: httpUrls([...chain.map((u) => u.href), ...page.navigations.map((n) => n.url), page.finalUrl]),
         finalUrl: tryParseUrl(finalUrl) ?? ctx.finalUrl,
-        page: facts,
+        page,
       };
       await runRules('R2', config.rules, pageCtx, onRule);
 
-      emit({ type: 'thought', text: 'Asking the AI to describe the page. It can only report facts, not decide safety.' });
-      llm = await extractFacts({
-        finalUrl,
-        title: facts.title,
-        visibleText: facts.visibleText,
-        ...(screenshot ? { screenshotJpegBase64: screenshot } : {}),
-        alreadyCovered: rules.filter((r) => r.hit).map((r) => r.id),
-      });
-      if (llm.status === 'ok' && llm.data.summary_en) emit({ type: 'thought', text: llm.data.summary_en.slice(0, 500) });
+      // The LLM reads the first view and returns facts only (never a risk level). Failure is scored as suspicious.
+      emit({ type: 'thought', text: 'Reading what the page asks for…' });
+      llm = await extractFacts(
+        {
+          finalUrl,
+          title: page.title,
+          visibleText: page.visibleText, // visible text only: hidden text is R-HIDDEN evidence
+          ...(screenshot ? { screenshotJpegBase64: screenshot } : {}),
+          alreadyCovered: rules.filter((r) => r.hit).map((r) => r.id),
+        },
+        // Agent loop: the model may scroll / screenshot / find_inputs (read-only) before reporting.
+        // The live view keeps streaming, so the user watches it look around.
+        { actions: browser.actions, onStep: (text) => emit({ type: 'thought', text }), signal },
+      );
+      void browser.finish(); // done looking: let the browser exit; the VM is destroyed below
+      // A second, non-Claude model reads the same visible text and challenges the facts.
+      // It can only reduce the points those facts earned; failure or no key leaves them as they are.
+      if (llm.status === 'ok') {
+        review = await reviewFacts({ title: page.title, visibleText: page.visibleText, facts: llm.data }, { signal });
+      }
     } catch (err) {
       console.error('[pipeline] deep scan failed:', (err as Error).message);
       deepFailed = true;
+    } finally {
+      void browser?.finish();
     }
   };
 
@@ -136,11 +171,11 @@ export async function runPipeline(session: Session, emit: (e: WsEvent) => void, 
     failed = true;
   }
 
-  // The box self-destructs on every path: done, failed, timed out or client gone.
+  // The box self-destructs on every path: done, failed, blocked, timed out or client gone.
   void sandboxP?.then((sb) => (sb ? destroySandbox(sb) : undefined));
 
   const verdict = score(
-    { rules, sources, llm, finalUrl, hops, mode: session.deepScan ? 'deep' : 'quick', failed, deepFailed },
+    { rules, sources, llm, review, finalUrl, hops, mode: session.deepScan ? 'deep' : 'quick', failed, deepFailed },
     config.scoring,
     config.brands,
   );

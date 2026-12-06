@@ -1,0 +1,11 @@
+{
+  "name": "feedme-test-sites",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "qr": "node make-qr.js"
+  },
+  "dependencies": {
+    "qrcode": "^1.5.4"
+  }
+}

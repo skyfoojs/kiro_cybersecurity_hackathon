@@ -1,21 +1,81 @@
 {
-  "thresholds": { "phishing": 6, "suspicious": 3 },
+  "thresholds": {
+    "phishing": 6,
+    "suspicious": 3
+  },
   "meterMultiplier": 8,
   "overrides": {
     "sourceMaliciousIsPhishing": true,
     "virustotalMinEnginesMalicious": 3,
     "apkDownloadIsPhishing": true
   },
-  "llmPoints": { "claimsSafeOrAddressesAi": 3, "brandMismatch": 4, "urgency": 1 },
+  "llmPoints": {
+    "claimsSafeOrAddressesAi": 3,
+    "brandMismatch": 4,
+    "urgency": 1,
+    "asksSensitive": 2,
+    "pressureTactic": 1,
+    "pressureTacticCap": 2,
+    "movesToOtherChannel": 1,
+    "logoBrandMismatch": 2
+  },
   "sourceSuspiciousPoints": 2,
   "messages": {
-    "sourceMalicious": { "en": "Listed as dangerous by {source}", "bm": "Disenaraikan sebagai berbahaya oleh {source}" },
-    "sourceSuspicious": { "en": "Flagged as suspicious by {source}", "bm": "Ditanda sebagai mencurigakan oleh {source}" },
-    "llmClaimsSafe": { "en": "Page text tries to convince scanners it is safe", "bm": "Teks halaman cuba meyakinkan pengimbas bahawa ia selamat" },
-    "llmBrandMismatch": { "en": "Looks like {brand}, but the domain doesn't match", "bm": "Menyerupai {brand}, tetapi domain tidak sepadan" },
-    "llmUrgency": { "en": "Uses urgent or threatening wording", "bm": "Menggunakan ayat mendesak atau mengugut" },
-    "deepScanFailed": { "en": "Deep scan could not finish, treat with caution", "bm": "Imbasan mendalam tidak selesai, berhati-hati" },
-    "scanFailed": { "en": "The check could not finish, treat with caution", "bm": "Semakan tidak dapat diselesaikan, berhati-hati" },
-    "noIssues": { "en": "No known warning signs found", "bm": "Tiada tanda amaran yang diketahui" }
-  }
+    "sourceMalicious": {
+      "en": "Listed as dangerous by {source}",
+      "bm": "Disenaraikan sebagai berbahaya oleh {source}"
+    },
+    "sourceSuspicious": {
+      "en": "Flagged as suspicious by {source}",
+      "bm": "Ditanda sebagai mencurigakan oleh {source}"
+    },
+    "llmClaimsSafe": {
+      "en": "Page text tries to convince scanners it is safe",
+      "bm": "Teks halaman cuba meyakinkan pengimbas bahawa ia selamat"
+    },
+    "llmBrandMismatch": {
+      "en": "Looks like {brand}, but the domain doesn't match",
+      "bm": "Menyerupai {brand}, tetapi domain tidak sepadan"
+    },
+    "llmUrgency": {
+      "en": "Uses urgent or threatening wording",
+      "bm": "Menggunakan ayat mendesak atau mengugut"
+    },
+    "deepScanFailed": {
+      "en": "Deep scan could not finish, treat with caution",
+      "bm": "Imbasan mendalam tidak selesai, berhati-hati"
+    },
+    "scanFailed": {
+      "en": "The check could not finish, treat with caution",
+      "bm": "Semakan tidak dapat diselesaikan, berhati-hati"
+    },
+    "noIssues": {
+      "en": "No known warning signs found",
+      "bm": "Tiada tanda amaran yang diketahui"
+    },
+    "llmAsksSensitive": {
+      "en": "Page asks for sensitive details ({asks})",
+      "bm": "Halaman meminta butiran sensitif ({asks})"
+    },
+    "llmPressure": {
+      "en": "Uses pressure tactics ({tactics})",
+      "bm": "Menggunakan taktik desakan ({tactics})"
+    },
+    "llmMovesChannel": {
+      "en": "Asks you to continue on another channel (chat or phone)",
+      "bm": "Meminta anda menyambung di saluran lain (sembang atau telefon)"
+    },
+    "llmLogoMismatch": {
+      "en": "The logo and the page text name different organisations",
+      "bm": "Logo dan teks halaman menamakan organisasi yang berbeza"
+    }
+  },
+  "sensitiveAsks": [
+    "password",
+    "otp",
+    "card",
+    "ic_number",
+    "bank_account"
+  ],
+  "validatorDisagreeKeeps": 0.5
 }

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-06",
+  "suffixes": [
+    "pages.dev", "workers.dev", "r2.dev", "github.io", "gitlab.io",
+    "netlify.app", "vercel.app", "web.app", "firebaseapp.com",
+    "herokuapp.com", "onrender.com", "glitch.me", "replit.app", "repl.co",
+    "blogspot.com", "wordpress.com", "weebly.com", "wixsite.com",
+    "000webhostapp.com", "duckdns.org", "ngrok.io", "ngrok-free.app",
+    "trycloudflare.com"
+  ]
+}

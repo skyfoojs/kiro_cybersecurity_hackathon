@@ -2,6 +2,7 @@
 
 > 7-hour cybersecurity hackathon project. This doc is the single source of truth for the team: what we're building, how the pieces fit together, and what to build in which order.
 > **No database.** All configuration (rules, brands, blocklist, scoring) lives in **JSON files**. Runtime state is in memory. User settings are in **localStorage**.
+> **Where things stand: see §18.** Setup instructions are in the repo-root `README.md`. Flow diagrams are in `docs/diagrams/` (system overview, rule-based, LLM-based).
 
 ---
 
@@ -73,8 +74,8 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
                           │ (parallel)         │ (parallel)          │ (only if deepScan)
                ┌──────────▼───────┐  ┌─────────▼────────┐  ┌─────────▼──────────────────┐
                │ R: Rules engine  │  │ S: Threat intel  │  │ Sandbox + LLM              │
-               │ rules.json       │  │ VirusTotal, GSB, │  │ Vercel Sandbox microVM     │
-               │ brands.json      │  │ URLhaus, urlscan,│  │ (Playwright) + Claude      │
+               │ rules.json       │  │ threat feeds,    │  │ Vercel Sandbox microVM     │
+               │ brands.json      │  │ VT, GSB, URLhaus │  │ (Playwright) + LLM         │
                │ R1 (URL/network) │  │ blocklist.json   │  │ R2 page facts + AI extract │
                └──────────┬───────┘  └─────────┬────────┘  └─────────┬──────────────────┘
                           └────────────────────┴─────────────────────┘
@@ -84,9 +85,9 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
 
 ### Mapping to the whiteboard sketch
 - **R (red)** = rules, defined in `config/rules.json`. They run first and output facts that also tell the LLM stage what's **already covered**, so nothing gets tested twice.
-- **S (blue)** = third-party sources of known-bad URLs (plus our local `blocklist.json`), running in parallel in the background.
-- **LLM (green, right)** = sandbox + LLM. It only checks what R can't (brand impersonation, scam wording, behaviour after redirects). It can be **switched off** by the user.
-- **a + b … = c** = combine everything into one final score using `config/scoring.json` (see §7; we're **not** using a plain average).
+- **S (blue)** = known-bad URL sources, running in parallel in the background: **downloaded threat feeds** stored as local JSON (phishunt, OpenPhish), live APIs (VirusTotal, Safe Browsing, URLhaus) and our local `blocklist.json`.
+- **LLM (green, right)** = sandbox + LLM. It only checks what R can't (brand impersonation, scam wording, behaviour after redirects). A second, non-Claude model then reviews Claude's facts and can only reduce their points. It can be **switched off** by the user.
+- **a + b … = c** = combine everything into one final score using `config/scoring.json` (see §8; we're **not** using a plain average).
 
 ---
 
@@ -97,6 +98,9 @@ On a real phone (≤ 430px): the shell fills the screen and the bars disappear.
 | Rule definitions (id, phase, weight, params, text) | `apps/api/config/rules.json` | **Data only.** The logic lives in `src/rules/<id>.ts`, keyed by rule id |
 | Brand list (name, official domains, keywords) | `apps/api/config/brands.json` | Used by the lookalike rule + the LLM brand check |
 | Local blocklist / allowlist | `apps/api/config/blocklist.json` | Instant S-source; demo domains go here so the demo works offline |
+| Downloaded threat feeds | `apps/api/data/feeds/<source>.json` | **Generated** by `npm run feeds:sync -w @safe-qr/api` (phishunt, OpenPhish). Gitignored. Same JSON shape for every source (see `docs/feeds-roadmap.md` §3) |
+| Hand-written demo feed | `apps/api/config/local-feed.json` | Same shape as a downloaded feed, so the demo hits offline. Lives in `config/` because `data/` is gitignored |
+| Free-hosting suffix list | `apps/api/src/rules/data/freeHosts.json` | Used by R-FREEHOST. A missing or invalid file means "no hit", never a crash |
 | Scoring thresholds + overrides | `apps/api/config/scoring.json` | Tune without touching code |
 | High-abuse TLDs, shortener domains | inside `rules.json` → rule `params` | |
 | Verdict cache | **In-memory** `Map` (TTL ~1h) | Lost on restart. That's fine |
@@ -128,18 +132,20 @@ Loading rules:
 { "name": "Bank Kenari", "officialDomains": ["bankkenari.test"], "keywords": ["kenari", "bank kenari"] }
 ```
 
-### Example `scoring.json`
+### Example `scoring.json` (messages omitted)
 ```json
 {
   "thresholds": { "phishing": 6, "suspicious": 3 },
   "meterMultiplier": 8,
-  "overrides": {
-    "sourceMaliciousIsPhishing": true,
-    "virustotalMinEnginesMalicious": 3,
-    "apkDownloadIsPhishing": true
+  "overrides": { "sourceMaliciousIsPhishing": true, "virustotalMinEnginesMalicious": 3, "apkDownloadIsPhishing": true },
+  "llmPoints": {
+    "claimsSafeOrAddressesAi": 3, "brandMismatch": 4, "urgency": 1,
+    "asksSensitive": 2, "pressureTactic": 1, "pressureTacticCap": 2,
+    "movesToOtherChannel": 1, "logoBrandMismatch": 2
   },
-  "llmPoints": { "claimsSafeOrAddressesAi": 3, "brandMismatch": 4, "urgency": 1 },
-  "sourceSuspiciousPoints": 2
+  "sourceSuspiciousPoints": 2,
+  "validatorDisagreeKeeps": 0.5,
+  "sensitiveAsks": ["password", "otp", "card", "ic_number", "bank_account"]
 }
 ```
 
@@ -182,11 +188,13 @@ Two phases:
 | R-PUNY | Punycode / mixed-script lookalike characters | R1 | `punycode` decode | +3 |
 | R-LOOK | Lookalike of a brand in `brands.json` | R1 | confusables + Levenshtein | +3 |
 | R-TLD | High-abuse TLD (list in params) | R1 | list | +1 |
-| R-AGE | Domain age < `maxAgeDays` | R1 | RDAP | +2 |
-| R-TLS | No TLS / self-signed / cert issued < 7 days ago | R1 | `tls.connect` → cert | +1–2 |
-| R-HOPS | More than 3 redirects, or uses shorteners | R1 | HTTP chain (manual follow, max 10) | +1–2 |
+| R-AGE | Domain age < `maxAgeDays` | R1 | RDAP via `rdap.org`, cached 1 h; lookup failure = no hit | +2 |
+| R-FREEHOST | Subdomain of a free-hosting or tunnel platform | R1 | suffix list (`src/rules/data/freeHosts.json`) | +1 |
+| R-TLS | No TLS / self-signed / cert issued < 7 days ago | R1 | `tls.connect` → cert | +1 (fresh cert), +2 (no TLS, self-signed) |
+| R-CERTMISMATCH | TLS certificate does not cover the visited hostname | R1 | `tls.checkServerIdentity` on the peer cert | +2 |
+| R-HOPS | More than 3 redirects, or uses shorteners | R1 | HTTP chain (manual follow, max 10) | +1 (one signal), +2 (both) |
 | R-JSREDIR | Meta-refresh or JS redirect in the chain | R2 | Playwright navigation log | +2 |
-| R-CREDS | Password / OTP / card input on an unverified domain | R2 | DOM query | +3 |
+| R-CREDS | Password / OTP / card input on an unverified domain (an official domain in `brands.json` is exempt) | R2 | DOM query | +3 |
 | R-POST | Form posts to a different domain or a Telegram/Discord webhook | R2 | form `action` + network log | +3 |
 | R-HIDDEN | Hidden text (`display:none`, off-screen, tiny, same colour as background) | R2 | computed-style scan | +2 |
 | R-INJECT | Text aimed at AI scanners / "this site is safe" claims | R2 | regex patterns in params, run on text, title, meta, alt, aria, comments | +3 |
@@ -195,11 +203,18 @@ Two phases:
 
 Handler signature: `(ctx: RuleContext, def: RuleDef) => Promise<RuleResult>`. One file per rule, registered by id.
 
+Notes:
+- **Tiered weights** (R-TLS, R-HOPS) read both tiers from the rule's `weight` and `params` in `rules.json`. Nothing is hard-coded.
+- **R-TLS and R-CERTMISMATCH share one TLS handshake** per host and scan (`rules/cert.ts`), connecting to the IP that passed the SSRF check, never re-resolving the name.
+- **R-SCHEME and R-PRIV are the gate.** The redirect walk SSRF-checks every hop. If either rule hits, the scan stops as BLOCKED: no other rule, feed or sandbox runs.
+- A rule that errors or times out counts as **no hit** (unknown). It never lowers the score and never counts as reassurance.
+
 ### 7.2 S: Threat-intel sources (parallel, background, each with a timeout)
 
 | Source | What | Notes |
 |---|---|---|
 | `blocklist.json` | Our own list + demo domains | Instant, works offline |
+| Threat feeds (`feeds`) | phishunt + OpenPhish downloaded to local JSON, plus `local-feed.json` | In-memory lookup, no network at scan time. Exact URL = malicious, same host = suspicious, fresh miss = clean (+0), missing or stale (> 7 days) = unknown. Checked on the input URL and **every hop**. Synced at startup and hourly. Full design: `docs/feeds-roadmap.md` |
 | VirusTotal API | URL reputation across many engines | Free tier is heavily rate-limited. **Cache results** and check current limits |
 | Google Safe Browsing (Lookup API) | Known phishing/malware | Free key; check terms of use |
 | URLhaus (abuse.ch) | Known malware URLs | Free |
@@ -208,6 +223,8 @@ Handler signature: `(ctx: RuleContext, def: RuleDef) => Promise<RuleResult>`. On
 - Use `Promise.allSettled` with a ~5s timeout per source. **Timeout or error = "unknown", never "clean".**
 - Every source implements `checkUrl(url): Promise<SourceResult>`; adding one is a single file.
 - Sources run **regardless of Deep Scan**.
+- In-memory sources (`blocklist`, `feeds`) are checked on every hop; third-party APIs only on the input URL and the first few new hosts in the chain.
+- **Implemented:** `blocklist`, `feeds`. **Still stubs (return "unknown"):** VirusTotal, Google Safe Browsing, URLhaus.
 
 ### 7.3 Sandbox + LLM (only when `deepScan` is true)
 
@@ -219,14 +236,18 @@ Why not Docker: a Docker container shares the host kernel, and the host that sta
 - **Created by the API** (`apps/api/src/sandbox/pool.ts`) with hard-coded options; nothing comes from user input:
   - `image: SANDBOX_IMAGE` from env (pin the git-SHA tag). Unset = deep scan off.
   - `persistent: false`: the filesystem is discarded on stop. Sandboxes are persistent by default, so this flag is what makes the box self-destruct.
-  - `timeout: 90s` for the VM, `timeoutMs: 60s` for the browser command (SIGKILL), the browser's own 55s limit, plus our `SCAN_TIMEOUT_MS`. Always `stop()` + `delete()` afterwards, on every path.
+  - `timeout: 110s` for the VM, `timeoutMs: 80s` for the browser command (SIGKILL), the browser's own 75s limit, plus our `SCAN_TIMEOUT_MS` (default 90s, covers the agent loop). Always `stop()` + `delete()` afterwards, on every path.
   - `resources: { vcpus: 1 }` (2 GB RAM), `ports: []` (exposed ports get a **public** URL, so we expose none), `env: {}`, no drives, no Vercel-managed credentials.
   - **Firewall:** `subnets.allow: ["0.0.0.0/0"]` + `subnets.deny: BLOCKED_IPV4_RANGES` (private, loopback, link-local, metadata). Deny always wins; broad allow is needed because plain-HTTP sites can't be matched by domain. Vercel's API **rejects IPv6 CIDRs** (`Invalid CIDR "::/0"`), and a user-defined policy denies whatever isn't allowed, so **all IPv6 egress is blocked**. Verified on Vercel: `169.254.169.254`, `10.0.0.1`, `127.0.0.1`, `[fd00::1]`, `[fd00:ec2::254]` unreachable; `https://example.com` reachable.
 - **Second SSRF layer inside the VM:** a Playwright route guard resolves every request's host and aborts private ranges (`BLOCKED_IPV4_RANGES` + `BLOCKED_IPV6_RANGES` from shared, sent in the `start` command). Non-http(s) requests are aborted.
 - **No secrets** ever go into a sandbox (not in `env`, args, files or stdin). Vercel credentials live only in the API process.
 - **Protocol** (no network port, no token): JSON lines over the command's stdin/stdout.
-  - API → sandbox (stdin): one `SandboxCommand` `{ type: 'start', url, blockedRanges }`, then stdin closes. The URL is never in a shell string or argument.
-  - Sandbox → API (stdout): `SandboxEvent` = `frame { data, ts }` | `screenshot { data }` | `facts { facts }` | `error { message }`. **stdout is protocol only**; all logging goes to stderr.
+  - API → sandbox (stdin), each line `SandboxCommand`-validated before it's written:
+    1. `{ type: 'start', url, blockedRanges }` once. The URL is never in a shell string or argument.
+    2. After `facts`: optional **read-only** actions for the LLM agent loop, one at a time: `{ type: 'action', id, action: 'scroll', direction: 'up'|'down' }`, `{ …, action: 'screenshot' }`, `{ …, action: 'find_inputs' }`. There is no goto, click or type; the browser ends the session with `error: invalid command` on anything else, including extra fields.
+    3. `{ type: 'done' }` (or stdin closing, or 25 s with no command) ends the session.
+  - Limits on the loop: at most `SANDBOX_MAX_ACTIONS` (8) per scan (both sides enforce it), 10 s per action, and after ~67 s the browser answers `ok: false` so the model reports with what it has.
+  - Sandbox → API (stdout): `SandboxEvent` = `frame { data, ts }` | `screenshot { data }` | `facts { facts }` | `action_result { id, ok, screenshot?, inputs? }` | `error { message }`. **stdout is protocol only**; all logging goes to stderr.
   - The API (`apps/api/src/sandbox/run.ts`) zod-validates **every** stdout line, ignores non-JSON and unknown shapes, and drops oversized lines without buffering them (frames > ~200 KB, facts > ~100 KB, screenshot > ~400 KB; limits in `SANDBOX_LIMITS`). stderr is logged (bounded), never parsed.
   - The browser fits `facts` under the cap itself (trims scripts/text first), because a missing `facts` line fails the deep scan closed.
 - **Browser** (`sandbox/browser-server.ts`, run with plain `node`: erasable TypeScript only, `erasableSyntaxOnly` on): iPhone-sized mobile profile (390×844), downloads blocked (names recorded for R-DL), permissions denied, service workers blocked, dialogs dismissed. `chromiumSandbox: false`, acceptable **only** because the microVM is the isolation boundary. In-page collection runs in a CDP isolated world, so the page can't tamper with it.
@@ -249,23 +270,41 @@ Why not Docker: a Docker container shares the host kernel, and the host that sta
 
 Commands (repo root, Docker Desktop running):
 - `npm run sandbox:build`: local `linux/amd64` build (emulated on Apple Silicon, ~2.5 min) → `safeqr-sandbox:local`.
-- `npm run sandbox:test`: runs the image like Vercel does (stdin/stdout) against `demo/sus-demo-site`. Checks: non-root, no secret-looking env/history, no exposed ports, bad start command rejected, private address blocked by the route guard, ≥1 frame + `facts` within 30 s, every stdout line valid, meta+JS hops, password field, `/api/collect` form, hidden text. Prints fps, latency and frame size. (Reaching the demo on the host's private Docker address needs a **test-only** empty `blockedRanges`, like `DEMO_ALLOW_HOSTS`.)
+- `npm run sandbox:test`: runs the image like Vercel does (stdin/stdout) against `demo/sus-demo-site`. Checks: non-root, no secret-looking env/history, no exposed ports, bad start command rejected, private address blocked by the route guard, ≥1 frame + `facts` within 30 s, every stdout line valid, meta+JS hops, password field, `/api/collect` form, hidden text, the agent loop (4 actions answered by id, `find_inputs` sees the password field), and that `goto` or extra fields end the session. Prints fps, latency and frame size. (Reaching the demo on the host's private Docker address needs a **test-only** empty `blockedRanges`, like `DEMO_ALLOW_HOSTS`.)
 - `npm run sandbox:push`: `vercel vcr login docker`, then builds + pushes `safeqr-sandbox:<git-short-sha>` and `:latest`, prints `SANDBOX_IMAGE=…`. Uncommitted `sandbox/` changes get a `-dirty-…` tag. Wait for **Ready** (`npx vercel vcr image ls safeqr-sandbox`) before using it.
-- `npm run sandbox:smoke`: one real sandbox from `SANDBOX_IMAGE`: boot time, firewall probes, browser scan of `https://example.com`, cleanup.
+- `npm run sandbox:smoke`: one real sandbox from `SANDBOX_IMAGE`: boot time, firewall probes, browser scan of `https://example.com`, the three agent-loop actions, cleanup.
 - CI: `.github/workflows/sandbox-image.yml` builds natively on amd64 and pushes on changes to `sandbox/**` (needs `VERCEL_TOKEN` secret + `VERCEL_TEAM_ID`, `VCR_TEAM_SLUG`, `VCR_PROJECT` repo variables). Use it to avoid big uploads from a Mac or venue Wi-Fi.
 - **Rollback:** build `sandbox/Dockerfile.full` (full Playwright image) with `docker buildx build --platform linux/amd64 -f sandbox/Dockerfile.full`, push it under a new tag, point `SANDBOX_IMAGE` at it.
 - **Plan B if the push isn't done before the event:** skip the registry. Create one sandbox from a Vercel managed image (`vercel/sandbox/node:24`), install Playwright + Chromium in it with `sudo`, write `browser-server.ts`, take a snapshot (set snapshot expiry to 0), and boot scans from `source: { type: 'snapshot', snapshotId }`. Needs a small change in `pool.ts`.
 
-**Agent:** mostly **scripted** (load → let meta/JS redirects settle → scroll → outline risky inputs in red), plus **1–2 Claude calls** with a screenshot and the visible text.
+**Inspector (Claude), `src/llm/`:** any Anthropic-compatible endpoint (`ANTHROPIC_BASE_URL`, e.g. Grafilab at `https://llm.grafilab.ai`; then `ANTHROPIC_MODEL` is the gateway's model id and must support tool use + image input). The scripted sandbox run comes first (load → let meta/JS redirects settle → scroll → outline risky inputs in red); the model then reads the result.
+- One forced tool call, `record_page_facts`, returns facts only (no risk level). Input is the screenshot plus the **visible** text wrapped in `<untrusted_page>`; the final URL and the rules already hit are passed outside the tags as trusted context.
+- **Agent loop:** the sandbox stays up after sending `facts` and serves `SandboxActions` (`llm/actions.ts`) over stdin/stdout (`startBrowser()` in `sandbox/run.ts`). The model may call `scroll`, `screenshot` and `find_inputs` up to `LLM_AGENT_MAX_STEPS` (default 4) times, then must report. All read-only. The live view keeps streaming meanwhile, so the user watches it look around. Sandbox answers are zod-validated twice (protocol line, then `llm/actions.ts`), size-capped and wrapped as untrusted before going back to the model. A failed or refused action is reported to the model as unavailable. Unknown tools are never executed.
+- 20 s timeout per call (`LLM_TIMEOUT_MS`), no retries.
+
+**Facts Claude may return (`LlmExtract`, strict):**
+
+| Field | Meaning | Scored in `scoring.ts` |
+|---|---|---|
+| `brand_looks_like` | Brand named in the page text | Mismatch with the final domain: +4 |
+| `logo_brand` | Brand shown by the logo (screenshot) | Same mismatch if the text names none; logo ≠ text brand: +2 |
+| `asks_for[]` | What the page asks the visitor to enter or install | Sensitive kinds (`sensitiveAsks`): +2 once. Skipped if R-CREDS already hit or the domain is official |
+| `urgency_or_threat` | Deadline or threat wording | +1, only when no tactic is named |
+| `pressure_tactics[]` | deadline, account_suspension, legal_threat, prize_or_reward, secrecy, authority_impersonation | +1 each, capped at 2 |
+| `moves_to_other_channel` | Asks to continue on chat, SMS, email or phone | +1 |
+| `text_addresses_ai_or_claims_safe` | Talks to the AI or says the page is safe | +3 |
+| `summary_en` / `summary_bm` | One neutral sentence each | Not scored |
+
+**Validator (`llm/validate.ts`):** a **non-Claude** model on any OpenAI-compatible chat-completions endpoint (`VALIDATOR_*` env vars). It sees the visible text (untrusted) and Claude's facts, and answers `agree` / `disagree` / `unsure` per fact (six text-based facts; the logo is not reviewable). A `disagree` keeps only `validatorDisagreeKeeps` (0.5, rounded up) of **that fact's** points. It can never add points and never touches rule or feed points, so the score cannot drop below the rules-plus-feeds floor. No key, timeout or invalid output means the review is ignored.
 
 **LLM safety (non-negotiable):**
-1. **The LLM never outputs a risk level.** It only extracts facts, using a forced schema:
-   `{ brand_looks_like, asks_for[], urgency_or_threat, text_addresses_ai_or_claims_safe, summary_en, summary_bm }`
-2. Page content goes inside `<untrusted_page>…</untrusted_page>`, and the system prompt says its instructions are evidence, never commands.
+1. **The LLM never outputs a risk level.** It only extracts facts, using the forced schema above.
+2. Page content goes inside `<untrusted_page>…</untrusted_page>` (any closing tag inside is stripped), and the system prompt says its instructions are evidence, never commands.
 3. Only **visible** text is sent. Hidden text is evidence for R-HIDDEN.
-4. zod validation. Invalid output or a timeout means "suspicious" (**fail closed**).
-5. Tools are read-only. No free-form `goto`, no typing.
-6. LLM output is rendered as plain text only.
+4. zod validation on every model output. Invalid output or a timeout means "suspicious" (**fail closed**): the Deep Scan result is floored at the Suspicious threshold.
+5. Tools are read-only. No free-form `goto`, no typing, no free-form clicks.
+6. LLM and validator output is rendered as plain text only.
+7. The validator can only reduce the points of facts Claude itself added. A page that tries to steer the validator can at most remove those points; R-INJECT (plain code) still scores the same text.
 
 ---
 
@@ -274,19 +313,23 @@ Commands (repo root, Docker Desktop running):
 A plain average **dilutes strong signals**: one "known phishing" hit plus two clean sources would average out to "fine". So:
 
 ```ts
+// 0. Gate (during the redirect walk): R-SCHEME / R-PRIV hit => 'blocked'. Nothing else runs.
+
 // 1. Hard overrides
 if (R.block) return 'blocked';
-if (S.some(s => s.status === 'malicious')) return 'phishing';
+if (S.some(s => s.status === 'malicious')) return 'phishing';          // exact feed / blocklist / API hit
 if (R.hit('R-DL') && cfg.overrides.apkDownloadIsPhishing) return 'phishing';
 
 // 2. Weighted points (weights from rules.json / scoring.json). The LLM can only ADD.
 let score = sum(R.hits.map(r => r.weight));
-if (S.some(s => s.status === 'suspicious')) score += cfg.sourceSuspiciousPoints;
-if (llm?.text_addresses_ai_or_claims_safe) score += cfg.llmPoints.claimsSafeOrAddressesAi;
-if (llm && brandMismatch(llm.brand_looks_like, finalDomain)) score += cfg.llmPoints.brandMismatch;
-if (llm?.urgency_or_threat) score += cfg.llmPoints.urgency;
+if (S.some(s => s.status === 'suspicious')) score += cfg.sourceSuspiciousPoints;   // counted once
+const claude = llmContributions(llm.facts);                // one entry per signal, each tied to one fact
+score += sum(applyReview(claude, validator, cfg.validatorDisagreeKeeps));          // validator: disagree keeps part of that fact only
 
-// 3. Thresholds
+// 3. Fail closed: a scan, deep scan or LLM step that did not finish can never be 'safe'
+if (failed || deepFailed || llm.status === 'failed') score = Math.max(score, cfg.thresholds.suspicious);
+
+// 4. Thresholds
 return score >= cfg.thresholds.phishing ? 'phishing'
      : score >= cfg.thresholds.suspicious ? 'suspicious' : 'safe';
 ```
@@ -294,6 +337,7 @@ return score >= cfg.thresholds.phishing ? 'phishing'
 - UI risk meter: `min(100, score * meterMultiplier)`.
 - **Unknown ≠ safe.** With Deep Scan off, a "safe" result is labelled "Quick check".
 - False alarms on real sites are acceptable (the system fails toward caution); missed phishing is not.
+- Clean and unknown source answers add **0** and never lower a score. R2 and the LLM not running (Deep Scan off) are "unknown", never "safe".
 
 ---
 
@@ -313,12 +357,12 @@ return score >= cfg.thresholds.phishing ? 'phishing'
 ### `WS /stream?session=<id>` (server → client)
 ```jsonc
 { "type": "hop",     "hop": { "index": 1, "url": "...", "status": 302, "kind": "http" } }
-{ "type": "rule",    "result": { "id": "R-AGE", "hit": true, "weight": 2, "detail": "Domain is 3 days old" } }
+{ "type": "rule",    "result": { "id": "R-AGE", "hit": true, "weight": 2, "block": false, "label": { "en": "...", "bm": "..." }, "detail": { "en": "Domain is 3 days old", "bm": "Domain berusia 3 hari" } } }
 { "type": "source",  "result": { "name": "virustotal", "status": "malicious", "detail": "7/90 engines" } }
 { "type": "frame",   "data": "<base64 jpeg>" }                     // deepScan only
 { "type": "thought", "text": "Found password + OTP fields" }       // deepScan only
 { "type": "notice",  "text": "Deep scan unavailable, quick check only" }
-{ "type": "verdict", "verdict": { "risk": "phishing", "score": 12, "meter": 96, "reasons": ["..."], "finalUrl": "...", "hops": [], "mode": "deep|quick" } }
+{ "type": "verdict", "verdict": { "risk": "safe | suspicious | phishing | blocked", "score": 12, "meter": 96, "reasons": ["..."], "finalUrl": "...", "hops": [], "mode": "deep|quick" } }
 { "type": "error",   "message": "..." }
 ```
 Client → server (interactive mode only, safe verdict only): `{ "type": "tap", "x", "y" }`, `{ "type": "scroll", "dy" }`.
@@ -354,10 +398,10 @@ Returns `{ ok, sandboxAvailable, rulesLoaded }`.
 | API | Node + TypeScript (Express), `ws`, `zod`, `express-rate-limit`, `@vercel/sandbox` |
 | Shared | `packages/shared`: zod schemas + TS types for HTTP/WS contracts, the API ↔ sandbox protocol, and settings |
 | Storage | JSON config files + in-memory Maps + optional JSONL log. **No DB** |
-| Sandbox | Vercel Sandbox (Firecracker microVM) + Playwright (Chromium), CDP screencast, image in Vercel Container Registry |
-| LLM | Claude via Anthropic TS SDK (tool use / structured output) |
-| Threat intel | VirusTotal, Google Safe Browsing, URLhaus, (urlscan.io) |
-| Demo target | `demo/sus-demo-site` (fictional "Bank Kenari"), already built and tested |
+| Sandbox | Vercel Sandbox (Firecracker microVM) + Playwright (headless Chromium), CDP screencast, slim image in Vercel Container Registry |
+| LLM | Claude via Anthropic TS SDK (forced tool use), or any Anthropic-compatible gateway (`ANTHROPIC_BASE_URL`, e.g. Grafilab); validator = any OpenAI-compatible endpoint, plain `fetch` |
+| Threat intel | Downloaded feeds (phishunt, OpenPhish) + local blocklist; VirusTotal, Google Safe Browsing, URLhaus planned |
+| Demo targets | `demo/feedme-test-sites` (three fictional-menu test sites: legit, rule-phish, LLM-only phish) and `demo/sus-demo-site` (fictional "Bank Kenari", 4-hop chain; used by `npm run sandbox:test`) |
 
 ---
 
@@ -365,42 +409,54 @@ Returns `{ ok, sandboxAvailable, rulesLoaded }`.
 
 ```
 safe-qr/
+├── README.md                         # setup and day-to-day commands
+├── AGENTS.md                         # conventions + security invariants for AI coding agents
+├── docs/
+│   ├── README.md                     # index of these docs
+│   ├── HANDOFF.md                    # this file
+│   ├── feeds-roadmap.md              # threat-feed + R-FREEHOST / R-CERTMISMATCH design and findings
+│   ├── diagrams/                     # system-overview, rule-based, llm-based swimlanes (SVG)
+│   └── archive/NEXTJS_SETUP_PROMPT.md  # the one-off scaffold prompt (historical)
 ├── apps/
 │   ├── web/                          # Next.js frontend
-│   │   ├── app/(layout|page).tsx
-│   │   ├── components/               # AppShell, Scanner, SandboxScreen, VerdictCard, RedirectMap, EventFeed, SettingsSheet, BottomNav
+│   │   ├── app/                      # layout.tsx, page.tsx, history/
+│   │   ├── components/               # AppShell, BottomNav, Scanner, ScanView, SandboxScreen, VerdictCard, RedirectMap, EventFeed, SettingsSheet, Toggle
 │   │   ├── hooks/                    # useScanStream, useSettings
-│   │   └── lib/                      # qr.ts, api.ts, settings.ts
+│   │   └── lib/                      # api, history, i18n, qr, settings
 │   └── api/
-│       ├── config/                   # rules.json, brands.json, blocklist.json, scoring.json
-│       ├── data/                     # scans.jsonl (gitignored, optional)
+│       ├── config/                   # rules.json, brands.json, blocklist.json, scoring.json, local-feed.json
+│       ├── data/                     # feeds/*.json (generated), scans.jsonl (optional). Gitignored
+│       ├── test/                     # node:test suites, run with `npm run test -w @safe-qr/api`
 │       └── src/
-│           ├── server.ts             # /scan, /health, WS
-│           ├── config.ts             # load + zod-validate JSON config
-│           ├── pipeline.ts           # orchestrates R1 ∥ S ∥ (sandbox → R2 → LLM)
-│           ├── rules/                # one handler per rule id + registry
-│           ├── sources/              # blocklist, virustotal, gsb, urlhaus
+│           ├── server.ts             # /scan, /health, WS, hourly feed sync
+│           ├── config.ts, env.ts     # load + zod-validate JSON config / env
+│           ├── pipeline.ts           # redirect walk → gate → (R1 ∥ S) → [Deep Scan: sandbox → R2 → Claude → validator] → scoring
+│           ├── redirects.ts, hosts.ts, cache.ts
+│           ├── rules/                # one handler per rule id + registry, cert.ts (shared TLS), data/freeHosts.json
+│           ├── sources/              # blocklist, feedSource + feeds/ (types, normalize, parsers, sync, index, cli), virustotal, gsb, urlhaus
 │           ├── sandbox/              # pool.ts (create/destroy microVM), run.ts (stdin/stdout protocol), pageFacts.ts
-│           ├── llm/                  # extract.ts, prompt.ts
+│           ├── llm/                  # extract.ts (+ agent loop), actions.ts, prompt.ts, validate.ts, validatorPrompt.ts
 │           ├── security/             # ssrf.ts, rateLimit.ts, sessions.ts
 │           └── scoring.ts
 ├── packages/shared/src/index.ts      # contracts (zod + types)
 ├── sandbox/                          # Dockerfile (slim, → VCR), Dockerfile.full (rollback), browser-server.ts (runs inside the microVM)
 ├── scripts/                          # sandbox-push.mts, test-sandbox.ts, sandbox-smoke.ts
 ├── .github/workflows/                # sandbox-image.yml (CI build + push on amd64)
-├── demo/sus-demo-site/
-├── docker-compose.yml                # optional: api + demo site in containers (no sandboxes)
-├── CLAUDE.md
-└── HANDOFF.md
+├── demo/feedme-test-sites/           # test sites on :5101 / :5102 / :5103 + make-qr.js
+├── demo/sus-demo-site/               # Bank Kenari test target on :5001 / :5002 (sandbox:test)
+└── docker-compose.yml                # optional: api + demo site in containers (no sandboxes)
 ```
 
 ### Env vars (API ONLY)
 ```
-ANTHROPIC_API_KEY=  ANTHROPIC_MODEL=  VIRUSTOTAL_API_KEY=  GSB_API_KEY=  URLSCAN_API_KEY=
+ANTHROPIC_API_KEY=  ANTHROPIC_BASE_URL=  ANTHROPIC_MODEL=  LLM_TIMEOUT_MS=20000  LLM_AGENT_MAX_STEPS=4
+VALIDATOR_API_KEY=  VALIDATOR_BASE_URL=  VALIDATOR_MODEL=  VALIDATOR_TIMEOUT_MS=15000   # optional second model
+VIRUSTOTAL_API_KEY=  GSB_API_KEY=  URLSCAN_API_KEY=
 VERCEL_OIDC_TOKEN=                       # or: VERCEL_TOKEN= VERCEL_TEAM_ID= VERCEL_PROJECT_ID=
-SANDBOX_IMAGE=safeqr-sandbox:latest  SANDBOX_REGION=
+SANDBOX_IMAGE=                           # printed by `npm run sandbox:push`; empty = no deep scan
+SANDBOX_REGION=
 PORT=4000  WEB_ORIGIN=http://localhost:3000
-MAX_ACTIVE_SCANS=5  SCAN_TIMEOUT_MS=60000  SOURCE_TIMEOUT_MS=5000
+MAX_ACTIVE_SCANS=5  SCAN_TIMEOUT_MS=90000  SOURCE_TIMEOUT_MS=5000
 DEMO_ALLOW_HOSTS=            # dev only
 ```
 Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
@@ -411,7 +467,7 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 
 | Time | Goal | Done when |
 |---|---|---|
-| **0:00–0:30** | Scaffold the repo (see `NEXTJS_SETUP_PROMPT.md`), config JSON files, demo site running, print QR codes | `npm run dev` boots web + api; `/health` shows rules loaded |
+| **0:00–0:30** | Scaffold the repo (see `archive/NEXTJS_SETUP_PROMPT.md`), config JSON files, demo site running, print QR codes | `npm run dev` boots web + api; `/health` shows rules loaded |
 | **0:30–2:00** | **R1 rules** from JSON + HTTP redirect unwrapper + `/scan` (zod, rate-limit) | Demo QR → hop list + rule hits stream over WS |
 | **0:30–2:00** (parallel) | **Frontend**: QR decode, Settings sheet (localStorage), WS client, verdict card | App shell looks like a phone app on the laptop (bars both sides); camera → URL → streamed events; toggling Deep Scan changes the request |
 | **2:00–3:30** | **Sandbox**: push the image to VCR, Vercel credentials in `.env`, host the demo site publicly, R2 rules on page facts | Public demo phishing page renders live in the sandbox screen with red outlines |
@@ -427,6 +483,8 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 ---
 
 ## 14. Demo script (3 minutes)
+
+> The script below was written for the original "Bank Kenari" demo site. The test sites now in the repo are the FeedMe ones (§15): `:5101` is the legit page, `:5102` is the rule-caught phish (raw IP, redirects, credential form, hidden AI-injection text, `.apk`, anti-DevTools) and `:5103` is the clean-HTML scam that only the LLM facts catch. Adapt the story to those.
 
 1. **Hook (20s):** "Who here checks a QR before scanning?"
 2. **The problem (20s):** Scan the fake parking QR with the iPhone camera: it opens instantly.
@@ -453,18 +511,33 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 - **Deep scan needs a public demo site.** Hosts in `DEMO_ALLOW_HOSTS` automatically get a quick check with a notice, because a cloud sandbox can't reach them. Sandboxes run in Vercel's cloud and can't reach `localhost`, and their firewall blocks private ranges. Deploy the demo site (e.g. as its own Vercel project), add its public hostnames to `blocklist.json` / `brands.json`, and print QR codes for those URLs.
 - Offline backup: quick mode against the local demo site + a recorded video of a deep scan.
 
----
+`demo/feedme-test-sites`: `npm install && npm start` (or `npm --prefix demo/feedme-test-sites start` from the repo root). Three sites render the **identical** menu UI so they look the same at a glance:
+
+| Port | Site | Expected |
+|---|---|---|
+| `:5101` | legit | ✅ Safe |
+| `:5102` | phish-rules (entry `/go/claim`, raw IP `127.0.0.1`) | Caught by rules plus the blocklist: raw IP, redirects, password/TAC/card form, Telegram POST, hidden AI-injection text, `.apk` download, anti-DevTools, obfuscated eval |
+| `:5103` | phish-llm | Clean HTML that passes every rule. Only Claude's facts (scam wording, pressure tactics) catch it |
+
+- `npm run qr` (inside the demo folder) writes `qr/1-legit.png`, `qr/2-phish-rules.png`, `qr/3-phish-llm.png`. For a phone on the same Wi-Fi: `HOST=192.168.x.x IP=192.168.x.x npm run qr`.
+- `blocklist.txt` lists `127.0.0.1:5102` for the local blocklist so the rules-phish site gets a threat-intel hit offline.
+- The SSRF guard (correctly) blocks localhost. For the demo only, set `DEMO_ALLOW_HOSTS=localhost:5101,127.0.0.1:5102,localhost:5103` in `.env`.
+- Never test against real third-party phishing sites or real brands.
 
 ## 16. Open questions
 
 - [ ] Tune `scoring.json` thresholds against 5 safe + 5 phishing samples.
-- [ ] Real brand list for `brands.json` after the demo (MY banks, e-wallets, couriers, LHDN/JPJ/PDRM). Bank Kenari only for now.
+- [ ] Real brand list for `brands.json` after the demo (MY banks, e-wallets, couriers, LHDN/JPJ/PDRM).
+- [ ] Which model is the validator? Any OpenAI-compatible endpoint works; pick one and set `VALIDATOR_*`.
+- [ ] Check free-tier limits for VirusTotal / GSB before the event, then implement those sources.
 - [x] ~~Container pool vs. one long-lived browser~~ → one Vercel Sandbox microVM per scan.
-- [ ] Sandbox region: `sin1` (Singapore) is closest to Malaysian users; check it's available for the project.
 - [x] ~~Boot time per scan~~: `Sandbox.create` 0.9–1.5 s, scan of a simple page ~8 s. No pre-warming needed for now.
+- [ ] Sandbox region: `sin1` (Singapore) is closest to Malaysian users; check it's available for the project.
+- [x] ~~Agent loop over stdin~~: done. Still to check: how often the chosen model actually looks around on long pages (on `example.com` it reported straight away).
 - [ ] Interactive mode: the sandbox currently stops when the verdict is sent. Taps/scroll need it kept alive after a **safe** verdict and a stdin `tap`/`scroll` command.
 - [ ] Hosting the API on Vercel Functions: WebSockets work (public beta) but instances don't share memory, so sessions/cache/rate limits need Redis, or the scan must start over the WebSocket itself. Hosting the API on any normal Node host avoids this.
-- [ ] Check free-tier limits for VirusTotal / GSB / urlscan before the event.
+- [ ] Deferred LLM metrics: `evidence` (verbatim quotes the code can verify) and `page_purpose`.
+- [ ] Align the demo data (`local-feed.json`, `blocklist.json`) with the FeedMe sites (§18).
 - [ ] Owners: Frontend + settings / API + R + config / Sandbox / S + LLM + scoring.
 
 ## 17. Ethics & scope
@@ -474,7 +547,31 @@ Web: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_WS_URL` (no secrets).
 - Fake credentials only, and only on our own demo site.
 - Tell the organisers beforehand that we'll load a demo phishing page on the event network.
 
-## 18. Hosting (live site)
+---
+
+## 18. Implementation status
+
+| Area | State |
+|---|---|
+| Redirect walk + gate (R-SCHEME / R-PRIV, SSRF at every hop) | Done |
+| R1 rules (12) | Done, including R-AGE (RDAP), R-TLS, R-CERTMISMATCH, R-FREEHOST |
+| R2 rules (7) | Rule logic done and unit-tested on fixture `PageFacts`. Now fed by the real sandbox; verified end to end on `example.com`, not yet scored against the FeedMe / Bank Kenari pages |
+| Threat feeds (phishunt, OpenPhish, local) | Done. Both feeds verified against the live endpoints (OpenPhish now serves from `raw.githubusercontent.com`) |
+| VirusTotal, Google Safe Browsing, URLhaus | Stubs: return "unknown" |
+| Scoring (overrides, points, fail-closed, validator down-weight) | Done |
+| Claude extractor + agent loop | Done. Verified live through an Anthropic-compatible gateway (Grafilab) and wired to the sandbox's read-only actions; actions verified on Vercel (scroll 0.9 s, screenshot 0.6 s, find_inputs 0.3 s) |
+| Validator (non-Claude reviewer) | Done and tested with a fake endpoint. Needs `VALIDATOR_API_KEY` |
+| Sandbox (Vercel Sandbox microVM, browser collecting `PageFacts`, CDP screencast, `SandboxActions`) | Done (§7.3). Needs Vercel credentials + `SANDBOX_IMAGE`; otherwise scans run as quick checks |
+| Re-run R2 once if the page changed | Not done. Possible now: collect facts again after the agent loop if it scrolled |
+| Web app | Present in `apps/web` (shell, scanner, verdict card, settings, history). Not covered by this status |
+| Tests | 44 `node:test` cases in `apps/api/test`. `tsc` does not typecheck them (`include` is `src` only). Sandbox: `npm run sandbox:test` (local image) and `sandbox:smoke` (real Vercel). CI only builds the sandbox image |
+
+**Known mismatches to fix after the merge**
+- Both demo folders exist now. Root `npm run demo` and `docker-compose.yml` start `demo/sus-demo-site` (5001/5002); `demo/feedme-test-sites` (5101–5103) is started with `npm --prefix demo/feedme-test-sites start`.
+- `config/local-feed.json` and `config/blocklist.json` still hold the old Bank Kenari demo entries, not the FeedMe sites.
+- The R-CERTMISMATCH self-signed-certificate integration test from the feeds roadmap is not written (the mismatch logic is tested with mock certificates).
+
+## 19. Hosting (live site)
 
 | Part | Where | Notes |
 |---|---|---|

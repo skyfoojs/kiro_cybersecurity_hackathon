@@ -5,9 +5,20 @@
       "enabled": true,
       "phase": "R1",
       "weight": "block",
-      "params": { "allowedSchemes": ["http:", "https:"] },
-      "label": { "en": "Link uses an unsafe scheme", "bm": "Pautan menggunakan skim yang tidak selamat" },
-      "detailTemplate": { "en": "Redirects to a {scheme} link", "bm": "Menghala semula ke pautan {scheme}" }
+      "params": {
+        "allowedSchemes": [
+          "http:",
+          "https:"
+        ]
+      },
+      "label": {
+        "en": "Link uses an unsafe scheme",
+        "bm": "Pautan menggunakan skim yang tidak selamat"
+      },
+      "detailTemplate": {
+        "en": "Redirects to a {scheme} link",
+        "bm": "Menghala semula ke pautan {scheme}"
+      }
     },
     {
       "id": "R-PRIV",
@@ -15,8 +26,14 @@
       "phase": "R1",
       "weight": "block",
       "params": {},
-      "label": { "en": "Link points to a private/internal network", "bm": "Pautan menghala ke rangkaian dalaman" },
-      "detailTemplate": { "en": "{host} resolves to a blocked address", "bm": "{host} menghala ke alamat yang disekat" }
+      "label": {
+        "en": "Link points to a private/internal network",
+        "bm": "Pautan menghala ke rangkaian dalaman"
+      },
+      "detailTemplate": {
+        "en": "{host} resolves to a blocked address",
+        "bm": "{host} menghala ke alamat yang disekat"
+      }
     },
     {
       "id": "R-IP",
@@ -24,8 +41,14 @@
       "phase": "R1",
       "weight": 2,
       "params": {},
-      "label": { "en": "Uses a raw IP address instead of a domain", "bm": "Menggunakan alamat IP, bukan nama domain" },
-      "detailTemplate": { "en": "Host is {host}", "bm": "Hos ialah {host}" }
+      "label": {
+        "en": "Uses a raw IP address instead of a domain",
+        "bm": "Menggunakan alamat IP, bukan nama domain"
+      },
+      "detailTemplate": {
+        "en": "Host is {host}",
+        "bm": "Hos ialah {host}"
+      }
     },
     {
       "id": "R-PUNY",
@@ -33,8 +56,14 @@
       "phase": "R1",
       "weight": 3,
       "params": {},
-      "label": { "en": "Domain uses lookalike characters", "bm": "Domain menggunakan aksara yang menyerupai" },
-      "detailTemplate": { "en": "{host} is really {unicode}", "bm": "{host} sebenarnya {unicode}" }
+      "label": {
+        "en": "Domain uses lookalike characters",
+        "bm": "Domain menggunakan aksara yang menyerupai"
+      },
+      "detailTemplate": {
+        "en": "{host} is really {unicode}",
+        "bm": "{host} sebenarnya {unicode}"
+      }
     },
     {
       "id": "R-LOOK",
@@ -44,49 +73,211 @@
       "params": {
         "maxDistance": 2,
         "minLabelLength": 4,
-        "confusables": { "0": "o", "1": "l", "3": "e", "4": "a", "5": "s", "7": "t", "rn": "m", "vv": "w", "а": "a", "е": "e", "о": "o", "р": "p", "с": "c", "х": "x", "і": "i" }
+        "confusables": {
+          "0": "o",
+          "1": "l",
+          "3": "e",
+          "4": "a",
+          "5": "s",
+          "7": "t",
+          "rn": "m",
+          "vv": "w",
+          "а": "a",
+          "е": "e",
+          "о": "o",
+          "р": "p",
+          "с": "c",
+          "х": "x",
+          "і": "i"
+        }
       },
-      "label": { "en": "Domain imitates a known brand", "bm": "Domain meniru jenama yang dikenali" },
-      "detailTemplate": { "en": "{host} looks like {brand}, but isn't an official domain", "bm": "{host} menyerupai {brand}, tetapi bukan domain rasmi" }
+      "label": {
+        "en": "Domain imitates a known brand",
+        "bm": "Domain meniru jenama yang dikenali"
+      },
+      "detailTemplate": {
+        "en": "{host} looks like {brand}, but isn't an official domain",
+        "bm": "{host} menyerupai {brand}, tetapi bukan domain rasmi"
+      }
     },
     {
       "id": "R-TLD",
       "enabled": true,
       "phase": "R1",
       "weight": 1,
-      "params": { "tlds": ["zip", "mov", "top", "xyz", "click", "link", "icu", "buzz", "rest", "cfd", "sbs", "lol", "cyou", "monster", "tk", "ml", "ga", "cf", "gq", "work", "support", "live", "shop"] },
-      "label": { "en": "Domain uses a high-abuse ending", "bm": "Domain menggunakan akhiran yang kerap disalah guna" },
-      "detailTemplate": { "en": "Ends in .{tld}", "bm": "Berakhir dengan .{tld}" }
+      "params": {
+        "tlds": [
+          "zip",
+          "mov",
+          "top",
+          "xyz",
+          "click",
+          "link",
+          "icu",
+          "buzz",
+          "rest",
+          "cfd",
+          "sbs",
+          "lol",
+          "cyou",
+          "monster",
+          "tk",
+          "ml",
+          "ga",
+          "cf",
+          "gq",
+          "work",
+          "support",
+          "live",
+          "shop"
+        ]
+      },
+      "label": {
+        "en": "Domain uses a high-abuse ending",
+        "bm": "Domain menggunakan akhiran yang kerap disalah guna"
+      },
+      "detailTemplate": {
+        "en": "Ends in .{tld}",
+        "bm": "Berakhir dengan .{tld}"
+      }
     },
     {
       "id": "R-AGE",
       "enabled": true,
       "phase": "R1",
       "weight": 2,
-      "params": { "maxAgeDays": 30 },
-      "label": { "en": "Domain is very new", "bm": "Domain baru didaftarkan" },
-      "detailTemplate": { "en": "Domain is {days} days old", "bm": "Domain berusia {days} hari" }
+      "params": {
+        "maxAgeDays": 30,
+        "rdapBase": "https://rdap.org/domain/",
+        "timeoutMs": 4000,
+        "secondLevelLabels": [
+          "co",
+          "com",
+          "org",
+          "net",
+          "gov",
+          "edu",
+          "ac",
+          "or",
+          "ne",
+          "go"
+        ],
+        "skipSuffixes": [
+          "test",
+          "localhost",
+          "local",
+          "invalid",
+          "example",
+          "internal"
+        ]
+      },
+      "label": {
+        "en": "Domain is very new",
+        "bm": "Domain baru didaftarkan"
+      },
+      "detailTemplate": {
+        "en": "Domain is {days} days old",
+        "bm": "Domain berusia {days} hari"
+      }
+    },
+    {
+      "id": "R-FREEHOST",
+      "enabled": true,
+      "phase": "R1",
+      "weight": 1,
+      "params": {},
+      "label": {
+        "en": "Hosted on a free subdomain service",
+        "bm": "Dihoskan pada perkhidmatan subdomain percuma"
+      },
+      "detailTemplate": {
+        "en": "Free hosting platform: {suffix}",
+        "bm": "Platform hos percuma: {suffix}"
+      }
     },
     {
       "id": "R-TLS",
       "enabled": true,
       "phase": "R1",
       "weight": 1,
-      "params": { "minCertAgeDays": 7 },
-      "label": { "en": "Connection security looks weak", "bm": "Keselamatan sambungan lemah" },
-      "detailTemplate": { "en": "{reason}", "bm": "{reason}" }
+      "params": {
+        "minCertAgeDays": 7,
+        "severeWeight": 2,
+        "reasons": {
+          "noTls": {
+            "en": "The page is not encrypted (no HTTPS)",
+            "bm": "Halaman tidak disulitkan (tiada HTTPS)"
+          },
+          "selfSigned": {
+            "en": "The security certificate is self-signed",
+            "bm": "Sijil keselamatan ditandatangani sendiri"
+          },
+          "freshCert": {
+            "en": "The security certificate was issued very recently",
+            "bm": "Sijil keselamatan baru sahaja dikeluarkan"
+          }
+        }
+      },
+      "label": {
+        "en": "Connection security looks weak",
+        "bm": "Keselamatan sambungan lemah"
+      },
+      "detailTemplate": {
+        "en": "{reason}",
+        "bm": "{reason}"
+      }
+    },
+    {
+      "id": "R-CERTMISMATCH",
+      "enabled": true,
+      "phase": "R1",
+      "weight": 2,
+      "params": {},
+      "label": {
+        "en": "Security certificate is for a different site",
+        "bm": "Sijil keselamatan untuk laman yang berbeza"
+      },
+      "detailTemplate": {
+        "en": "Certificate is issued for other names ({names}), not {host}",
+        "bm": "Sijil dikeluarkan untuk nama lain ({names}), bukan {host}"
+      }
     },
     {
       "id": "R-HOPS",
       "enabled": true,
       "phase": "R1",
-      "weight": 2,
+      "weight": 1,
       "params": {
         "maxRedirects": 3,
-        "shorteners": ["bit.ly", "tinyurl.com", "t.co", "goo.gl", "is.gd", "ow.ly", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "rb.gy", "s.id", "tiny.cc", "bl.ink", "qrco.de", "qr.me-qr.com", "lnkd.in"]
+        "shorteners": [
+          "bit.ly",
+          "tinyurl.com",
+          "t.co",
+          "goo.gl",
+          "is.gd",
+          "ow.ly",
+          "buff.ly",
+          "rebrand.ly",
+          "cutt.ly",
+          "shorturl.at",
+          "rb.gy",
+          "s.id",
+          "tiny.cc",
+          "bl.ink",
+          "qrco.de",
+          "qr.me-qr.com",
+          "lnkd.in"
+        ],
+        "bothWeight": 2
       },
-      "label": { "en": "Link hides its destination behind redirects", "bm": "Pautan menyembunyikan destinasi di sebalik lencongan" },
-      "detailTemplate": { "en": "{count} redirects{shortener}", "bm": "{count} lencongan{shortener}" }
+      "label": {
+        "en": "Link hides its destination behind redirects",
+        "bm": "Pautan menyembunyikan destinasi di sebalik lencongan"
+      },
+      "detailTemplate": {
+        "en": "{count} redirects{shortener}",
+        "bm": "{count} lencongan{shortener}"
+      }
     },
     {
       "id": "R-JSREDIR",
@@ -94,35 +285,86 @@
       "phase": "R2",
       "weight": 2,
       "params": {},
-      "label": { "en": "Page redirects using scripts", "bm": "Halaman melencong menggunakan skrip" },
-      "detailTemplate": { "en": "{kind} redirect to {url}", "bm": "Lencongan {kind} ke {url}" }
+      "label": {
+        "en": "Page redirects using scripts",
+        "bm": "Halaman melencong menggunakan skrip"
+      },
+      "detailTemplate": {
+        "en": "{kind} redirect to {url}",
+        "bm": "Lencongan {kind} ke {url}"
+      }
     },
     {
       "id": "R-CREDS",
       "enabled": true,
       "phase": "R2",
       "weight": 3,
-      "params": { "sensitiveAutocomplete": ["current-password", "new-password", "one-time-code", "cc-number", "cc-csc", "cc-exp"], "sensitiveNamePatterns": ["pass", "otp", "tac", "pin", "card", "cvv", "cvc"] },
-      "label": { "en": "Asks for passwords, OTP or card details", "bm": "Meminta kata laluan, OTP atau butiran kad" },
-      "detailTemplate": { "en": "Found {fields}", "bm": "Ditemui {fields}" }
+      "params": {
+        "sensitiveAutocomplete": [
+          "current-password",
+          "new-password",
+          "one-time-code",
+          "cc-number",
+          "cc-csc",
+          "cc-exp"
+        ],
+        "sensitiveNamePatterns": [
+          "pass",
+          "otp",
+          "tac",
+          "pin",
+          "card",
+          "cvv",
+          "cvc"
+        ]
+      },
+      "label": {
+        "en": "Asks for passwords, OTP or card details",
+        "bm": "Meminta kata laluan, OTP atau butiran kad"
+      },
+      "detailTemplate": {
+        "en": "Found {fields}",
+        "bm": "Ditemui {fields}"
+      }
     },
     {
       "id": "R-POST",
       "enabled": true,
       "phase": "R2",
       "weight": 3,
-      "params": { "exfilHosts": ["api.telegram.org", "discord.com", "discordapp.com", "hooks.slack.com"] },
-      "label": { "en": "Form sends data to another site", "bm": "Borang menghantar data ke laman lain" },
-      "detailTemplate": { "en": "Data is sent to {host}", "bm": "Data dihantar ke {host}" }
+      "params": {
+        "exfilHosts": [
+          "api.telegram.org",
+          "discord.com",
+          "discordapp.com",
+          "hooks.slack.com"
+        ]
+      },
+      "label": {
+        "en": "Form sends data to another site",
+        "bm": "Borang menghantar data ke laman lain"
+      },
+      "detailTemplate": {
+        "en": "Data is sent to {host}",
+        "bm": "Data dihantar ke {host}"
+      }
     },
     {
       "id": "R-HIDDEN",
       "enabled": true,
       "phase": "R2",
       "weight": 2,
-      "params": { "minHiddenChars": 20 },
-      "label": { "en": "Page contains hidden text", "bm": "Halaman mengandungi teks tersembunyi" },
-      "detailTemplate": { "en": "{count} hidden text blocks", "bm": "{count} blok teks tersembunyi" }
+      "params": {
+        "minHiddenChars": 20
+      },
+      "label": {
+        "en": "Page contains hidden text",
+        "bm": "Halaman mengandungi teks tersembunyi"
+      },
+      "detailTemplate": {
+        "en": "{count} hidden text blocks",
+        "bm": "{count} blok teks tersembunyi"
+      }
     },
     {
       "id": "R-INJECT",
@@ -140,26 +382,78 @@
           "laman ini (adalah )?selamat"
         ]
       },
-      "label": { "en": "Page tries to trick AI scanners", "bm": "Halaman cuba menipu pengimbas AI" },
-      "detailTemplate": { "en": "Found: \"{snippet}\"", "bm": "Ditemui: \"{snippet}\"" }
+      "label": {
+        "en": "Page tries to trick AI scanners",
+        "bm": "Halaman cuba menipu pengimbas AI"
+      },
+      "detailTemplate": {
+        "en": "Found: \"{snippet}\"",
+        "bm": "Ditemui: \"{snippet}\""
+      }
     },
     {
       "id": "R-ANTIDBG",
       "enabled": true,
       "phase": "R2",
       "weight": 1,
-      "params": { "patterns": ["contextmenu", "devtools", "debugger", "atob\\(", "eval\\(", "Function\\("] },
-      "label": { "en": "Page blocks inspection or hides its code", "bm": "Halaman menghalang pemeriksaan atau menyembunyikan kod" },
-      "detailTemplate": { "en": "Uses {what}", "bm": "Menggunakan {what}" }
+      "params": {
+        "patterns": [
+          {
+            "what": "right-click blocking",
+            "pattern": "contextmenu[\\s\\S]{0,160}(preventDefault|return\\s+false)|oncontextmenu\\s*=\\s*[\"']?\\s*return\\s+false"
+          },
+          {
+            "what": "DevTools detection",
+            "pattern": "devtools|debugger\\s*;"
+          },
+          {
+            "what": "obfuscated atob()",
+            "pattern": "\\batob\\s*\\("
+          },
+          {
+            "what": "eval()",
+            "pattern": "\\beval\\s*\\("
+          },
+          {
+            "what": "Function constructor",
+            "pattern": "\\bnew\\s+Function\\s*\\("
+          }
+        ]
+      },
+      "label": {
+        "en": "Page blocks inspection or hides its code",
+        "bm": "Halaman menghalang pemeriksaan atau menyembunyikan kod"
+      },
+      "detailTemplate": {
+        "en": "Uses {what}",
+        "bm": "Menggunakan {what}"
+      }
     },
     {
       "id": "R-DL",
       "enabled": true,
       "phase": "R2",
       "weight": 4,
-      "params": { "extensions": [".apk", ".exe", ".msi", ".bat", ".scr", ".dmg", ".pkg", ".ipa"] },
-      "label": { "en": "Page tries to download an app or program", "bm": "Halaman cuba memuat turun aplikasi atau program" },
-      "detailTemplate": { "en": "Blocked download: {file}", "bm": "Muat turun disekat: {file}" }
+      "params": {
+        "extensions": [
+          ".apk",
+          ".exe",
+          ".msi",
+          ".bat",
+          ".scr",
+          ".dmg",
+          ".pkg",
+          ".ipa"
+        ]
+      },
+      "label": {
+        "en": "Page tries to download an app or program",
+        "bm": "Halaman cuba memuat turun aplikasi atau program"
+      },
+      "detailTemplate": {
+        "en": "Blocked download: {file}",
+        "bm": "Muat turun disekat: {file}"
+      }
     }
   ]
 }

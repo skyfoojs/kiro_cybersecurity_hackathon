@@ -155,17 +155,52 @@ export const AskedFor = z.enum([
 ]);
 export type AskedFor = z.infer<typeof AskedFor>;
 
+export const PressureTactic = z.enum([
+  'deadline',
+  'account_suspension',
+  'legal_threat',
+  'prize_or_reward',
+  'secrecy',
+  'authority_impersonation',
+]);
+export type PressureTactic = z.infer<typeof PressureTactic>;
+
 export const LlmExtract = z
   .object({
+    /** The organisation the page's TEXT presents itself as. */
     brand_looks_like: z.string().max(100).nullable(),
+    /** The organisation shown by the LOGO / visual styling in the screenshot. */
+    logo_brand: z.string().max(100).nullable(),
     asks_for: z.array(AskedFor).max(10),
     urgency_or_threat: z.boolean(),
+    pressure_tactics: z.array(PressureTactic).max(6),
+    /** Asks the visitor to continue on WhatsApp, Telegram, SMS, email or a phone number. */
+    moves_to_other_channel: z.boolean(),
     text_addresses_ai_or_claims_safe: z.boolean(),
     summary_en: z.string().max(600),
     summary_bm: z.string().max(600),
   })
   .strict();
 export type LlmExtract = z.infer<typeof LlmExtract>;
+
+/**
+ * The validator (a different model, text only) answers per fact. It can never add anything:
+ * 'disagree' can only reduce the points Claude's own fact earned. Logo and screenshot facts are not reviewed.
+ */
+export const ValidatorVerdict = z.enum(['agree', 'disagree', 'unsure']);
+export type ValidatorVerdict = z.infer<typeof ValidatorVerdict>;
+
+export const ValidatorReview = z
+  .object({
+    brand_looks_like: ValidatorVerdict,
+    asks_for: ValidatorVerdict,
+    urgency_or_threat: ValidatorVerdict,
+    pressure_tactics: ValidatorVerdict,
+    moves_to_other_channel: ValidatorVerdict,
+    text_addresses_ai_or_claims_safe: ValidatorVerdict,
+  })
+  .strict();
+export type ValidatorReview = z.infer<typeof ValidatorReview>;
 
 // ---------------------------------------------------------------------------
 // Sandbox page facts (produced by the untrusted sandbox; validated by the API)
@@ -231,22 +266,38 @@ export const BLOCKED_IPV6_RANGES: readonly string[] = [
 // API ↔ sandbox protocol (JSON lines over the sandbox command's stdin/stdout)
 // ---------------------------------------------------------------------------
 
-/** API → sandbox (stdin). The API is trusted; the sandbox still checks the URL scheme. */
-export const SandboxCommand = z.discriminatedUnion('type', [
-  z
-    .object({
-      type: z.literal('start'),
-      url: HttpUrl,
-      blockedRanges: z.object({ v4: z.array(z.string()), v6: z.array(z.string()) }).strict(),
-    })
-    .strict(),
+/** Max read-only actions one scan may ask the sandbox for (the LLM agent loop). The browser enforces it too. */
+export const SANDBOX_MAX_ACTIONS = 8;
+const ActionId = z.number().int().min(1).max(1_000);
+
+/**
+ * API → sandbox (stdin). The API is trusted; the sandbox still checks every line.
+ * 1. `start` (once). 2. After the sandbox sends `facts`, optional READ-ONLY `action`s for the
+ *    LLM agent loop, one at a time. 3. `done` (or stdin closing) ends the session.
+ * There is deliberately no goto, click or type.
+ */
+export const SandboxStart = z
+  .object({
+    type: z.literal('start'),
+    url: HttpUrl,
+    blockedRanges: z.object({ v4: z.array(z.string()), v6: z.array(z.string()) }).strict(),
+  })
+  .strict();
+/** The ONLY actions that exist: read-only. */
+export const SandboxAction = z.discriminatedUnion('action', [
+  z.object({ type: z.literal('action'), id: ActionId, action: z.literal('scroll'), direction: z.enum(['up', 'down']) }).strict(),
+  z.object({ type: z.literal('action'), id: ActionId, action: z.literal('screenshot') }).strict(),
+  z.object({ type: z.literal('action'), id: ActionId, action: z.literal('find_inputs') }).strict(),
 ]);
+export const SandboxCommand = z.union([SandboxStart, SandboxAction, z.object({ type: z.literal('done') }).strict()]);
 export type SandboxCommand = z.infer<typeof SandboxCommand>;
+export type SandboxStartCommand = Extract<SandboxCommand, { type: 'start' }>;
+export type SandboxActionCommand = Extract<SandboxCommand, { type: 'action' }>;
 
 const Base64Jpeg = z.string().max(3_000_000).regex(/^[A-Za-z0-9+/]+={0,2}$/);
-
-
 const FrameData = z.string().max(SANDBOX_LIMITS.frameChars).regex(/^[A-Za-z0-9+/]+={0,2}$/);
+
+export const SandboxInput = z.object({ type: z.string().max(50), name: z.string().max(200), autocomplete: z.string().max(100) });
 
 /** Sandbox → API (stdout). The sandbox is untrusted: the API validates every line. */
 export const SandboxEvent = z.discriminatedUnion('type', [
@@ -254,6 +305,14 @@ export const SandboxEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('frame'), data: FrameData, ts: z.number().optional() }),
   z.object({ type: z.literal('screenshot'), data: Base64Jpeg.max(SANDBOX_LIMITS.screenshotChars) }),
   z.object({ type: z.literal('facts'), facts: PageFacts }),
+  /** Answer to one `action`, matched by `id`. `ok: false` = the action failed (the LLM is told it's unavailable). */
+  z.object({
+    type: z.literal('action_result'),
+    id: ActionId,
+    ok: z.boolean(),
+    screenshot: Base64Jpeg.max(SANDBOX_LIMITS.screenshotChars).optional(),
+    inputs: z.array(SandboxInput).max(50).optional(),
+  }),
   z.object({ type: z.literal('error'), message: z.string().max(500) }),
 ]);
 export type SandboxEvent = z.infer<typeof SandboxEvent>;
@@ -373,9 +432,20 @@ export const ScoringConfig = z
         claimsSafeOrAddressesAi: z.number().nonnegative(),
         brandMismatch: z.number().nonnegative(),
         urgency: z.number().nonnegative(),
+        /** Sensitive things asked for (see sensitiveAsks). Counted once, and not when R-CREDS already hit. */
+        asksSensitive: z.number().nonnegative(),
+        /** Per distinct pressure tactic, up to pressureTacticCap points in total. Replaces `urgency` when present. */
+        pressureTactic: z.number().nonnegative(),
+        pressureTacticCap: z.number().nonnegative(),
+        movesToOtherChannel: z.number().nonnegative(),
+        /** The logo names a different organisation than the page text does. */
+        logoBrandMismatch: z.number().nonnegative(),
       })
       .strict(),
     sourceSuspiciousPoints: z.number().nonnegative(),
+    /** Share of a fact's points that is kept when the validator disagrees (0 = remove, 1 = keep). Rounded up. */
+    validatorDisagreeKeeps: z.number().min(0).max(1),
+    sensitiveAsks: z.array(AskedFor).min(1),
     /** Reason text for non-rule signals. Templates may use {source}, {brand}. */
     messages: z
       .object({
@@ -384,6 +454,10 @@ export const ScoringConfig = z
         llmClaimsSafe: LocalizedText,
         llmBrandMismatch: LocalizedText,
         llmUrgency: LocalizedText,
+        llmAsksSensitive: LocalizedText,
+        llmPressure: LocalizedText,
+        llmMovesChannel: LocalizedText,
+        llmLogoMismatch: LocalizedText,
         deepScanFailed: LocalizedText,
         scanFailed: LocalizedText,
         noIssues: LocalizedText,

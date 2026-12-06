@@ -2,9 +2,12 @@ import { Sandbox, type NetworkPolicy } from '@vercel/sandbox';
 import { BLOCKED_IPV4_RANGES } from '@safe-qr/shared';
 import { env } from '../env';
 
-/** The browser gets 60s; the VM gets a little more so we can collect results and stop it ourselves. */
-export const SANDBOX_COMMAND_TIMEOUT_MS = 60_000;
-const SANDBOX_VM_TIMEOUT_MS = 90_000;
+/**
+ * The browser gets 80s (scripted run ~10s + the LLM agent loop); it stops itself at 75s.
+ * The VM gets a little more so we can collect results and stop it ourselves.
+ */
+export const SANDBOX_COMMAND_TIMEOUT_MS = 80_000;
+const SANDBOX_VM_TIMEOUT_MS = 110_000;
 
 /**
  * Public IPv4 internet only. Broad `subnets.allow` is needed because plain-HTTP sites can't be
@@ -34,6 +37,7 @@ export async function isAvailable(): Promise<boolean> {
   return Boolean(env.SANDBOX_IMAGE) && (Boolean(env.VERCEL_OIDC_TOKEN) || accessTokenCredentials() !== null);
 }
 
+/**
 /**
  * One throwaway microVM per scan. Every option is hard-coded; nothing comes from user input.
  * - persistent: false → the filesystem is discarded on stop (no snapshot survives the scan)

@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "source": "local",
+  "category": "phishing",
+  "upstreamUrl": "local",
+  "license": "demo data",
+  "fetchedAt": "2026-12-06T00:00:00.000Z",
+  "count": 2,
+  "entries": [
+    { "url": "http://bankkenari-secure-verify.test/login", "urlNorm": "http://bankkenari-secure-verify.test/login", "host": "bankkenari-secure-verify.test", "brand": "Bank Kenari", "score": 100, "firstSeen": null },
+    { "url": "http://localhost:5002/s/kenari-parking", "urlNorm": "http://localhost:5002/s/kenari-parking", "host": "localhost:5002", "brand": "Bank Kenari", "score": 100, "firstSeen": null }
+  ]
+}

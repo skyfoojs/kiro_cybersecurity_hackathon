@@ -4,10 +4,11 @@ import * as blocklist from './blocklist';
 import * as virustotal from './virustotal';
 import * as gsb from './gsb';
 import * as urlhaus from './urlhaus';
+import * as feedSource from './feedSource';
 
-type Source = { name: string; checkUrl: (url: string) => Promise<SourceResult> };
+type Source = { name: string; local?: boolean; checkUrl: (url: string) => Promise<SourceResult> };
 
-const sources: readonly Source[] = [blocklist, virustotal, gsb, urlhaus];
+const sources: readonly Source[] = [blocklist, feedSource, virustotal, gsb, urlhaus];
 
 function withTimeout(source: Source, url: string): Promise<SourceResult> {
   return new Promise((resolve) => {
@@ -30,10 +31,11 @@ function withTimeout(source: Source, url: string): Promise<SourceResult> {
 /**
  * Check one URL against every source in parallel. Timeout or error = 'unknown', never 'clean'.
  * onResult fires as each source finishes.
+ * `localOnly` skips third-party APIs (rate-limited): used for the extra hops of a redirect chain.
  */
-export async function checkSources(url: string, onResult: (r: SourceResult) => void): Promise<SourceResult[]> {
+export async function checkSources(url: string, onResult: (r: SourceResult) => void, localOnly = false): Promise<SourceResult[]> {
   const settled = await Promise.allSettled(
-    sources.map(async (s) => {
+    sources.filter((s) => !localOnly || s.local).map(async (s) => {
       const r = await withTimeout(s, url);
       onResult(r);
       return r;

@@ -8,6 +8,8 @@ import { R_LOOK } from './R-LOOK';
 import { R_TLD } from './R-TLD';
 import { R_AGE } from './R-AGE';
 import { R_TLS } from './R-TLS';
+import { R_FREEHOST } from './R-FREEHOST';
+import { R_CERTMISMATCH } from './R-CERTMISMATCH';
 import { R_HOPS } from './R-HOPS';
 import { R_JSREDIR } from './R-JSREDIR';
 import { R_CREDS } from './R-CREDS';
@@ -26,7 +28,9 @@ export const ruleHandlers: Readonly<Record<string, RuleHandler>> = {
   'R-LOOK': R_LOOK,
   'R-TLD': R_TLD,
   'R-AGE': R_AGE,
+  'R-FREEHOST': R_FREEHOST,
   'R-TLS': R_TLS,
+  'R-CERTMISMATCH': R_CERTMISMATCH,
   'R-HOPS': R_HOPS,
   'R-JSREDIR': R_JSREDIR,
   'R-CREDS': R_CREDS,
@@ -36,6 +40,9 @@ export const ruleHandlers: Readonly<Record<string, RuleHandler>> = {
   'R-ANTIDBG': R_ANTIDBG,
   'R-DL': R_DL,
 };
+
+/** The hop-by-hop gate. If either hits, the scan stops: nothing else runs. */
+export const GATE_RULE_IDS: readonly string[] = ['R-SCHEME', 'R-PRIV'];
 
 /**
  * Run all enabled rules of one phase in parallel, calling onResult as each finishes.

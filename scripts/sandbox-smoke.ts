@@ -5,7 +5,7 @@
  * Costs a few cents of sandbox time. Needs .env / .env.local with Vercel credentials + SANDBOX_IMAGE.
  */
 import { createSandbox, destroySandbox, isAvailable } from '../apps/api/src/sandbox/pool';
-import { runBrowser } from '../apps/api/src/sandbox/run';
+import { startBrowser } from '../apps/api/src/sandbox/run';
 import type { Sandbox } from '@vercel/sandbox';
 
 const TARGET = 'https://example.com/';
@@ -42,14 +42,27 @@ async function main(): Promise<void> {
     console.log(`\nBrowser scan of ${TARGET}:`);
     t = Date.now();
     const frames: { ts: number | undefined; at: number }[] = [];
-    const result = await runBrowser(sandbox, TARGET, (_d, ts) => frames.push({ ts, at: Date.now() }), signal);
+    const result = await startBrowser(sandbox, TARGET, (_d, ts) => frames.push({ ts, at: Date.now() }), signal);
+    console.log(`  ✔ facts after ${ms(t)}`);
+
+    // The LLM agent loop's read-only actions, end to end through Vercel's stdin/stdout.
+    let at = Date.now();
+    await result.actions.scroll('down');
+    console.log(`  ✔ action scroll(down): ${ms(at)}`);
+    at = Date.now();
+    const shot = await result.actions.screenshot();
+    console.log(`  ✔ action screenshot: ${ms(at)}, ${(shot.length * 0.75 / 1024).toFixed(0)} KB`);
+    at = Date.now();
+    const inputs = await result.actions.findInputs();
+    console.log(`  ✔ action find_inputs: ${ms(at)}, ${Array.isArray(inputs) ? inputs.length : '?'} inputs`);
+    const stats = await result.finish();
     const ts = frames.map((f) => f.ts).filter((x): x is number => typeof x === 'number');
     const span = ts.length > 1 ? (ts[ts.length - 1]! - ts[0]!) / 1000 : 0;
     const lat = frames.filter((f) => f.ts !== undefined).map((f) => f.at - f.ts!).sort((a, b) => a - b);
     console.log(`  ✔ done in ${ms(t)}: "${result.facts.title}" → ${result.facts.finalUrl}`);
     console.log(`  frames: ${frames.length}, ${span ? ((ts.length - 1) / span).toFixed(1) : '-'} fps; ` +
       `delivery latency median ${lat[Math.floor(lat.length / 2)] ?? '-'} ms (includes clock skew + Vercel log streaming)`);
-    console.log(`  stdout lines: ${result.stats.accepted} accepted, ${result.stats.ignored} ignored, ${result.stats.oversized} oversized`);
+    console.log(`  stdout lines: ${stats.accepted} accepted, ${stats.ignored} ignored, ${stats.oversized} oversized`);
   } catch (err) {
     ok = false;
     console.error('✖', (err as Error).message);

@@ -39,9 +39,12 @@ type RunResult = {
   oversizedLines: number;
   stderr: string;
   startedAt: number;
+  actionResults: { id: number; ok: boolean; screenshot?: string; inputs?: { type: string; name: string }[]; ms: number }[];
 };
 
-function runImage(stdinLine: string, timeoutMs = 60_000): Promise<RunResult> {
+type AgentScript = { commands: object[]; then?: 'done' | 'close' };
+
+function runImage(stdinLine: string, timeoutMs = 90_000, agent?: AgentScript): Promise<RunResult> {
   return new Promise((resolve) => {
     const r: RunResult = {
       exitCode: null,
@@ -54,6 +57,7 @@ function runImage(stdinLine: string, timeoutMs = 60_000): Promise<RunResult> {
       oversizedLines: 0,
       stderr: '',
       startedAt: Date.now(),
+      actionResults: [],
     };
     const child = spawn(
       'docker',
@@ -61,6 +65,17 @@ function runImage(stdinLine: string, timeoutMs = 60_000): Promise<RunResult> {
       { stdio: ['pipe', 'pipe', 'pipe'] },
     );
     const killer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    // Agent loop: after facts, send one command, wait for its result, send the next; then done/close.
+    const queue = [...(agent?.commands ?? [])];
+    let sentAt = 0;
+    const sendNext = () => {
+      if (!agent) return;
+      const next = queue.shift();
+      sentAt = Date.now();
+      if (next) child.stdin.write(`${JSON.stringify(next)}\n`);
+      else if (agent.then === 'done') child.stdin.end('{"type":"done"}\n');
+      else child.stdin.end();
+    };
     const lines = createLineSplitter(
       (line) => {
         const e = parseSandboxLine(line);
@@ -70,6 +85,10 @@ function runImage(stdinLine: string, timeoutMs = 60_000): Promise<RunResult> {
         else if (e.type === 'facts') {
           r.facts = e.facts;
           r.factsAt = Date.now();
+          sendNext();
+        } else if (e.type === 'action_result') {
+          r.actionResults.push({ id: e.id, ok: e.ok, screenshot: e.screenshot, inputs: e.inputs, ms: Date.now() - sentAt });
+          sendNext();
         } else if (e.type === 'screenshot') r.screenshot = true;
         else if (e.type === 'error') r.error = e.message;
       },
@@ -83,7 +102,8 @@ function runImage(stdinLine: string, timeoutMs = 60_000): Promise<RunResult> {
       r.exitCode = code;
       resolve(r);
     });
-    child.stdin.end(`${stdinLine}\n`);
+    if (agent) child.stdin.write(`${stdinLine}\n`);
+    else child.stdin.end(`${stdinLine}\n`);
   });
 }
 
@@ -167,6 +187,37 @@ async function main(): Promise<void> {
       check(f.forms.some((fm) => fm.action.includes('/api/collect')), 'form posting to /api/collect found', f.forms.map((fm) => fm.action).join(', '));
       check(f.hiddenText.length >= 1, 'hidden text found', `${f.hiddenText.length} blocks`);
     }
+
+    console.log('\n[4b] Agent loop: read-only actions after facts');
+    const loop = await runImage(startLine(DEMO_URL, false), 90_000, {
+      commands: [
+        { type: 'action', id: 1, action: 'find_inputs' },
+        { type: 'action', id: 2, action: 'scroll', direction: 'down' },
+        { type: 'action', id: 3, action: 'screenshot' },
+        { type: 'action', id: 4, action: 'scroll', direction: 'up' },
+      ],
+      then: 'done',
+    });
+    const byId = new Map(loop.actionResults.map((a) => [a.id, a]));
+    const inputs = byId.get(1)?.inputs ?? [];
+    check(loop.exitCode === 0, 'session ends cleanly on "done"', `exit ${loop.exitCode}${loop.error ? `, ${loop.error}` : ''}`);
+    check(loop.actionResults.length === 4 && loop.actionResults.every((a) => a.ok), 'all 4 actions answered ok, matched by id', loop.actionResults.map((a) => `#${a.id}:${a.ok ? 'ok' : 'FAIL'} ${a.ms}ms`).join(', '));
+    check(inputs.some((i) => i.type === 'password'), 'find_inputs sees the password field in view', inputs.map((i) => `${i.type}:${i.name}`).join(', '));
+    check((byId.get(3)?.screenshot?.length ?? 0) > 1_000, 'screenshot action returns a JPEG', `${(((byId.get(3)?.screenshot?.length ?? 0) * 0.75) / 1024).toFixed(0)} KB`);
+    check(loop.invalidLines === 0 && loop.oversizedLines === 0, 'every agent-loop line is a valid SandboxEvent');
+
+    console.log('\n[4c] Agent loop: anything but the 3 read-only actions is refused');
+    const evil = await runImage(startLine(DEMO_URL, false), 90_000, {
+      commands: [{ type: 'action', id: 1, action: 'goto', url: 'https://example.com' }],
+      then: 'close',
+    });
+    check(evil.exitCode !== 0 && evil.error === 'invalid command', '"goto" ends the session with an error', `exit ${evil.exitCode}, "${evil.error}"`);
+    check(evil.actionResults.length === 0, 'no action_result for a forbidden command');
+    const typing = await runImage(startLine(DEMO_URL, false), 90_000, {
+      commands: [{ type: 'action', id: 1, action: 'scroll', direction: 'down', text: 'hunter2' }],
+      then: 'close',
+    });
+    check(typing.exitCode !== 0 && typing.error === 'invalid command', 'extra fields on an action are refused', `exit ${typing.exitCode}`);
 
     // Live-view performance.
     const ts = run.frames.map((fr) => fr.ts).filter((t): t is number => typeof t === 'number');
