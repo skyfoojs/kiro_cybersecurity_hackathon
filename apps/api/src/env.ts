@@ -49,6 +49,13 @@ const Env = z.object({
   /** Reasoning models spend part of this on hidden thinking; too low = empty reply (scored as no review). */
   VALIDATOR_MAX_TOKENS: z.coerce.number().int().min(100).max(8_000).default(1_500),
   VIRUSTOTAL_API_KEY: optionalKey,
+  /**
+   * Submit URLs VirusTotal has never seen (Scan URL API). Submissions are visible to VirusTotal's users.
+   * off = lookup only · no-query = submit without ?query and #fragment (default; where tokens live) · full = as-is.
+   */
+  VIRUSTOTAL_SUBMIT: z.enum(['off', 'no-query', 'full']).default('no-query'),
+  /** How long to wait for a submitted URL's analysis (VirusTotal usually needs 15-30 s). */
+  VIRUSTOTAL_WAIT_MS: z.coerce.number().int().min(5_000).max(60_000).default(25_000),
   GSB_API_KEY: optionalKey,
   URLSCAN_API_KEY: optionalKey,
   // Vercel Sandbox. Either an OIDC token (`vercel env pull`, or automatic on Vercel)

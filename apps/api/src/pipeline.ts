@@ -87,6 +87,8 @@ export async function runPipeline(session: ScanJob, emit: (e: WsEvent) => void, 
     if (gate.some((r) => r.block)) return;
 
     // 3. R1 rules ∥ feed lookup (S) on the input URL and every hop.
+    // Only the destination (last hop) may be submitted to VirusTotal for a fresh analysis.
+    const finalHref = chain[chain.length - 1]?.href ?? ctx.inputUrl.href;
     const seenHref = new Set([ctx.inputUrl.href]);
     const seenHost = new Set([ctx.inputUrl.host]);
     let externalChecks = 0;
@@ -99,14 +101,21 @@ export async function runPipeline(session: ScanJob, emit: (e: WsEvent) => void, 
         seenHost.add(u.host);
         const external = newHost && externalChecks < MAX_EXTRA_SOURCE_URLS;
         if (external) externalChecks++;
-        return checkSources(u.href, (r) => (external || r.status === 'malicious' || r.status === 'suspicious') && onSource(r), !external);
+        return checkSources(
+          u.href,
+          (r) => (external || r.status === 'malicious' || r.status === 'suspicious') && onSource(r),
+          !external,
+          { submit: u.href === finalHref },
+        );
       });
-    await Promise.all([
-      runRules('R1', config.rules.filter((d) => !isGate(d.id)), ctx, onRule),
-      checkSources(session.url, onSource),
-      ...hopChecks,
-    ]);
+    // Sources can be slow (a fresh VirusTotal analysis takes ~15-25 s), so they keep running in the
+    // background while the deep scan runs. The verdict waits for both.
+    const sourcesDone = Promise.all([checkSources(session.url, onSource, false, { submit: session.url === finalHref }), ...hopChecks]);
+    await runRules('R1', config.rules.filter((d) => !isGate(d.id)), ctx, onRule);
+    await Promise.all([deep(ctx, chain), sourcesDone]);
+  };
 
+  const deep = async (ctx: RuleContext, chain: URL[]) => {
     // 4. Deep Scan gate. Off = R2 and the LLM never run, and the verdict is labelled "quick".
     if (!sandboxP) return;
     if (rules.some((r) => r.block)) return; // blocked links are never opened, not even in the sandbox

@@ -215,7 +215,7 @@ Notes:
 |---|---|---|
 | `blocklist.json` | Our own list + demo domains | Instant, works offline |
 | Threat feeds (`feeds`) | phishunt + OpenPhish downloaded to local JSON, plus `local-feed.json` | In-memory lookup, no network at scan time. Exact URL = malicious, same host = suspicious, fresh miss = clean (+0), missing or stale (> 7 days) = unknown. Checked on the input URL and **every hop**. Synced at startup and hourly. Full design: `docs/feeds-roadmap.md` |
-| VirusTotal API | URL reputation across many engines | Free tier is heavily rate-limited. **Cache results** and check current limits |
+| VirusTotal API | URL reputation across many engines | **Done.** Looks up the existing report; if VirusTotal has none, **submits the final URL** (Scan URL API) and polls the analysis (~15-25 s, `VIRUSTOTAL_WAIT_MS`). `VIRUSTOTAL_SUBMIT`: `no-query` (default: submit without `?query`/`#fragment`, where personal tokens live), `full`, or `off` (lookup only). Submissions are visible to VirusTotal users. ≥3 engines = malicious (`scoring.json`), 1-2 = suspicious, 0 with a recent analysis = clean; not known / not finished / rate-limited / error = unknown. Free tier = 4 requests/min: a submission only starts if POST + 2 polls fit. Real answers cached 1 h; unknowns are retried. Runs in the background alongside the deep scan |
 | Google Safe Browsing (Lookup API) | Known phishing/malware | Free key; check terms of use |
 | URLhaus (abuse.ch) | Known malware URLs | Free |
 | urlscan.io | Existing scans | Optional |
@@ -224,7 +224,7 @@ Notes:
 - Every source implements `checkUrl(url): Promise<SourceResult>`; adding one is a single file.
 - Sources run **regardless of Deep Scan**.
 - In-memory sources (`blocklist`, `feeds`) are checked on every hop; third-party APIs only on the input URL and the first few new hosts in the chain.
-- **Implemented:** `blocklist`, `feeds`. **Still stubs (return "unknown"):** VirusTotal, Google Safe Browsing, URLhaus.
+- **Implemented:** `blocklist`, `feeds`, VirusTotal. **Still stubs (return "unknown"):** Google Safe Browsing, URLhaus.
 
 ### 7.3 Sandbox + LLM (only when `deepScan` is true)
 
