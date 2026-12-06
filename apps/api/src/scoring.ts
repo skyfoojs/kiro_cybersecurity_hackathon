@@ -116,20 +116,33 @@ export function applyReview(items: readonly Contribution[], review: ValidatorOut
   });
 }
 
-/** HANDOFF §8: hard overrides, then weighted points. The LLM can only ADD points. */
+/** Rank for reasons that end the decision on their own (block rules, "listed as dangerous", app downloads). */
+const DECISIVE = 1_000;
+
+/**
+ * HANDOFF §8: hard overrides, then weighted points. The LLM can only ADD points.
+ * Reasons are returned strongest first (what decided the verdict, then by points added), so the
+ * verdict card's headline reason is the most serious one. Equal ranks keep the order they were found in.
+ */
 export function score(input: ScoreInput, cfg: ScoringConfig, brands: readonly Brand[]): Verdict {
   const hits = input.rules.filter((r) => r.hit);
-  const reasons: LocalizedText[] = hits.map(ruleReason);
+  const ranked: { text: LocalizedText; rank: number }[] = [];
+  const add = (text: LocalizedText, rank: number) => ranked.push({ text, rank });
+  const apkOverride = cfg.overrides.apkDownloadIsPhishing;
+  for (const r of hits) add(ruleReason(r), r.block || (r.id === 'R-DL' && apkOverride) ? DECISIVE : r.weight);
   const base = { finalUrl: input.finalUrl, hops: input.hops, mode: input.mode };
   const malicious = input.sources.filter((s) => s.status === 'malicious');
   const suspicious = input.sources.filter((s) => s.status === 'suspicious');
   // The same source can answer for several hops: one reason per source.
-  for (const n of new Set(malicious.map((s) => s.name))) reasons.push(fill(cfg.messages.sourceMalicious, { source: n }));
-  for (const n of new Set(suspicious.map((s) => s.name))) reasons.push(fill(cfg.messages.sourceSuspicious, { source: n }));
+  const maliciousRank = cfg.overrides.sourceMaliciousIsPhishing ? DECISIVE : cfg.sourceSuspiciousPoints;
+  for (const n of new Set(malicious.map((s) => s.name))) add(fill(cfg.messages.sourceMalicious, { source: n }), maliciousRank);
+  for (const n of new Set(suspicious.map((s) => s.name))) add(fill(cfg.messages.sourceSuspicious, { source: n }), cfg.sourceSuspiciousPoints);
+  // Strongest first; Array.prototype.sort is stable, so ties keep their discovery order.
+  const reasons = (): LocalizedText[] => [...ranked].sort((a, b) => b.rank - a.rank).map((r) => r.text);
 
   // 1. Hard overrides
-  if (hits.some((r) => r.block)) return { ...base, risk: 'blocked', score: 0, meter: 100, reasons };
-  const maxMeter = (risk: 'phishing', points: number): Verdict => ({ ...base, risk, score: points, meter: 100, reasons });
+  if (hits.some((r) => r.block)) return { ...base, risk: 'blocked', score: 0, meter: 100, reasons: reasons() };
+  const maxMeter = (risk: 'phishing', points: number): Verdict => ({ ...base, risk, score: points, meter: 100, reasons: reasons() });
 
   // 2. Weighted points
   let points = hits.reduce((sum, r) => sum + r.weight, 0);
@@ -140,22 +153,24 @@ export function score(input: ScoreInput, cfg: ScoringConfig, brands: readonly Br
   if (input.llm.status === 'ok') {
     for (const c of applyReview(llmContributions(input.llm.data, input.finalUrl, hits, cfg, brands), input.review, cfg.validatorDisagreeKeeps)) {
       points += c.points;
-      if (c.points > 0) reasons.push(c.reason);
+      if (c.points > 0) add(c.reason, c.points);
     }
   }
 
   if (malicious.length > 0 && cfg.overrides.sourceMaliciousIsPhishing) return maxMeter('phishing', points);
-  if (hits.some((r) => r.id === 'R-DL') && cfg.overrides.apkDownloadIsPhishing) return maxMeter('phishing', points);
+  if (hits.some((r) => r.id === 'R-DL') && apkOverride) return maxMeter('phishing', points);
 
   // Fail closed: anything that didn't finish can never end up "safe".
-  if (input.failed) reasons.push(cfg.messages.scanFailed);
-  else if (input.deepFailed || input.llm.status === 'failed') reasons.push(cfg.messages.deepScanFailed);
+  // Ranked like the points it forces, so it shows above weaker findings it outweighs.
+  if (input.failed) add(cfg.messages.scanFailed, cfg.thresholds.suspicious);
+  else if (input.deepFailed || input.llm.status === 'failed') add(cfg.messages.deepScanFailed, cfg.thresholds.suspicious);
   if (input.failed || input.deepFailed || input.llm.status === 'failed') {
     points = Math.max(points, cfg.thresholds.suspicious);
   }
 
   // 3. Thresholds
   const risk = points >= cfg.thresholds.phishing ? 'phishing' : points >= cfg.thresholds.suspicious ? 'suspicious' : 'safe';
-  if (reasons.length === 0) reasons.push(cfg.messages.noIssues);
-  return { ...base, risk, score: points, meter: Math.min(100, points * cfg.meterMultiplier), reasons };
+  const out = reasons();
+  if (out.length === 0) out.push(cfg.messages.noIssues);
+  return { ...base, risk, score: points, meter: Math.min(100, points * cfg.meterMultiplier), reasons: out };
 }

@@ -335,6 +335,7 @@ return score >= cfg.thresholds.phishing ? 'phishing'
 ```
 
 - UI risk meter: `min(100, score * meterMultiplier)`.
+- `verdict.reasons` are sorted **strongest first** (decisive ones such as "listed as dangerous", block rules and app downloads, then by points added; ties keep discovery order), so the card's headline reason is the most serious one.
 - **Unknown ≠ safe.** With Deep Scan off, a "safe" result is labelled "Quick check".
 - False alarms on real sites are acceptable (the system fails toward caution); missed phishing is not.
 - Clean and unknown source answers add **0** and never lower a score. R2 and the LLM not running (Deep Scan off) are "unknown", never "safe".
