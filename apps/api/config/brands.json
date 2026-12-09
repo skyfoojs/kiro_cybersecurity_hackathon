@@ -4,6 +4,11 @@
       "name": "Bank Kenari",
       "officialDomains": ["bankkenari.test", "localhost:5001"],
       "keywords": ["kenari", "bank kenari"]
+    },
+    {
+      "name": "FeedMe",
+      "officialDomains": ["feedme.vip", "localhost:5101"],
+      "keywords": ["feedme", "feed me"]
     }
   ]
 }

@@ -11,7 +11,7 @@
   },
   "llmPoints": {
     "claimsSafeOrAddressesAi": 3,
-    "brandMismatch": 4,
+    "brandMismatch": 6,
     "urgency": 1,
     "asksSensitive": 2,
     "pressureTactic": 1,

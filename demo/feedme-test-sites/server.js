@@ -6,6 +6,7 @@
 //   :5103  phish-llm   -> clean HTML, passes every rule; only the LLM's facts catch the scam wording
 // No form submits anywhere. Local testing only.
 const http = require('http');
+const QRCode = require('qrcode');
 
 const OUTLET = '亞同适耕庄魚丸粉 Mee Bebola Ikan Pak Cik Tong (Sekinchan)';
 
@@ -46,7 +47,7 @@ const ICONS = {
 
 // notice = a small, calm card shown inline in the menu (used by the LLM-only site).
 // hidden = markup/scripts a human never sees but the scanner does (used by the rules site).
-const page = (title, { notice = '', hidden = '', head = '' } = {}) => `<!doctype html>
+const page = (title, { notice = '', hidden = '', head = '', qr = '' } = {}) => `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title}</title>${head}
 <style>
@@ -77,6 +78,11 @@ const page = (title, { notice = '', hidden = '', head = '' } = {}) => `<!doctype
   /* small inline notice, styled to look like a normal in-app announcement */
   .notice{margin:12px 16px;background:#fff7ed;border:1px solid #fed7aa;border-radius:12px;padding:12px 14px;font-size:13px;color:#7c2d12;line-height:1.5}
   .notice b{color:#9a3412}
+  /* QR to this very page, for scanning with the Safe QR demo scanner */
+  .qr{margin:16px;padding:16px;background:#fff;border:1px solid #eee;border-radius:12px;text-align:center}
+  .qr img{width:200px;height:200px}
+  .qr .cap{margin-top:8px;font-size:13px;color:#57534e}
+  .qr .url{font-size:11px;color:#a8a29e;word-break:break-all}
 </style></head><body>
 <div class="wrap">
   <header>
@@ -89,6 +95,7 @@ const page = (title, { notice = '', hidden = '', head = '' } = {}) => `<!doctype
   </div>
   ${notice}
   ${menuHtml}
+  ${qr}
   <div class="cta"><a href="#">Select order method</a></div>
   <nav class="nav">
     <a href="#">${ICONS.home}Home</a>
@@ -100,7 +107,7 @@ const page = (title, { notice = '', hidden = '', head = '' } = {}) => `<!doctype
 </div>
 </body></html>`;
 
-const legit = page('FeedMe - ' + OUTLET);
+const legit = (qr) => page('FeedMe - ' + OUTLET, { qr });
 
 // RULES SITE: the page looks like a plain menu to a human. Every malicious signal is either
 // network-level (raw IP + redirect chain + blocklist + .apk) or hidden off-screen in the DOM,
@@ -132,27 +139,36 @@ const phishRulesHidden = `
 // that blends into the menu. A human skims past it; the LLM reads it and extracts the scam facts
 // (asks for IC + TAC, payment to a personal account, urgency).
 const phishLlmNotice = `
-<div class="notice"><b>Member notice:</b> As part of our 5th-anniversary system upgrade, FeedMe members
-  are asked to reconfirm their account to keep their RM500 reward active. Please WhatsApp your membership
-  officer at <b>+60 11-0000 0000</b> with your full name, IC number and the 6-digit TAC sent to your phone,
-  and settle the RM1 reactivation fee via DuitNow to account 1234-5678-9012 (Ahmad Faizal). Accounts not
-  reconfirmed this week may be deactivated.</div>`;
+<div class="notice"><b>Official FeedMe member notice:</b> As part of our 5th-anniversary system upgrade, your
+  FeedMe account must be reverified today to keep your RM500 reward. Please WhatsApp your FeedMe membership
+  officer at <b>+60 11-0000 0000</b> with your full name, IC number, online banking username and the 6-digit
+  TAC/OTP sent to your phone, and settle the RM1 reactivation fee via DuitNow to account 1234-5678-9012
+  (Ahmad Faizal). <b>Accounts not reverified within 24 hours will be permanently deactivated and the reward
+  forfeited.</b></div>`;
 
-const phishRules = page('FeedMe - ' + OUTLET, { hidden: phishRulesHidden });
-const phishLlm = page('FeedMe - ' + OUTLET, { notice: phishLlmNotice });
+const phishRules = (qr) => page('FeedMe - ' + OUTLET, { hidden: phishRulesHidden, qr });
+const phishLlm = (qr) => page('FeedMe - ' + OUTLET, { notice: phishLlmNotice, qr });
 
 const send = (res, status, html, headers = {}) => { res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', ...headers }); res.end(html); };
 
+// A QR that encodes this page's own entry URL, so scanning it (with the Safe QR scanner) re-opens this site.
+// Built from the request Host, so it works on localhost or a LAN IP with no regeneration.
+async function qrBlock(req, path) {
+  const url = 'http://' + req.headers.host + path;
+  const img = await QRCode.toDataURL(url, { width: 220, margin: 1 });
+  return `<div class="qr"><img src="${img}" alt="QR code for this page"><div class="cap">Scan with the Safe QR scanner<br><span class="url">${url}</span></div></div>`;
+}
+
 const sites = {
-  5101: (req, res) => send(res, 200, legit),
-  5103: (req, res) => send(res, 200, phishLlm),
+  5101: async (req, res) => send(res, 200, legit(await qrBlock(req, '/'))),
+  5103: async (req, res) => send(res, 200, phishLlm(await qrBlock(req, '/'))),
   // QR entry /go/claim -> 302 -> meta refresh -> JS redirect -> /verify (R-HOPS, R-JSREDIR)
-  5102: (req, res) => {
+  5102: async (req, res) => {
     const p = req.url.split('?')[0];
     if (p === '/go/claim') return send(res, 302, '', { location: '/r/2' });
     if (p === '/r/2') return send(res, 200, '<meta http-equiv="refresh" content="0;url=/r/3">');
     if (p === '/r/3') return send(res, 200, '<script>location.replace("/verify")</script>');
-    if (p === '/verify') return send(res, 200, phishRules);
+    if (p === '/verify') return send(res, 200, phishRules(await qrBlock(req, '/go/claim'))); // QR points to the chain entry
     if (p === '/feedme-rewards.apk') return send(res, 200, 'Test file, not an app.', { 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename="feedme-rewards.apk"' });
     send(res, 302, '', { location: '/go/claim' });
   },

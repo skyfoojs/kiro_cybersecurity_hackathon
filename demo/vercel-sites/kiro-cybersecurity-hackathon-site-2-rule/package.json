@@ -1,0 +1,5 @@
+{
+  "name": "kiro-cybersecurity-hackathon-site-2-rule",
+  "private": true,
+  "dependencies": { "qrcode": "^1.5.4" }
+}
